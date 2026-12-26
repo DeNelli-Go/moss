@@ -69,8 +69,9 @@ test("what each engine packs, node can open", { skip }, () => {
   }
 });
 
-test("the rust engine packs smaller than the text it was given", { skip }, () => {
+test("the rust engine packs as well as zlib does", { skip }, () => {
   const mine = onRust();
-  assert.ok(mine.packed.length < Buffer.byteLength(TEXT) * 0.8, `${mine.packed.length} bytes for ${Buffer.byteLength(TEXT)}`);
+  const reference = onJavaScript();
+  assert.ok(mine.packed.length <= Math.ceil(reference.packed.length * 1.05), `${mine.packed.length} bytes against zlib's ${reference.packed.length}`);
   assert.equal(inflateSync(mine.packed).toString(), TEXT);
 });
