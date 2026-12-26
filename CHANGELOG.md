@@ -8,6 +8,19 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**Compression catches up with zlib**
+
+- The Rust engine's deflate writes dynamic Huffman blocks now: it counts the symbols it actually used, builds
+  length-limited Huffman codes for literals and distances (fifteen bits, seven for the code-length alphabet),
+  writes the code lengths run-length encoded, and falls back to a fixed block when that comes out smaller.
+- The sizes are level with zlib on the texts the tests use: 245 bytes of repeated sentence pack to 123 on the
+  Rust engine against node's 125, and twenty kilobytes of the same to 164 against 166. The README states it as
+  parity on those texts, not as a claim to beat zlib everywhere.
+- `test/zlib.test.js` now holds the Rust engine to that standard instead of a percentage: its output must be
+  within five per cent of zlib's on the same text, and node must be able to open it.
+- A block whose codes would need more than fifteen bits falls back to fixed Huffman rather than failing, so a
+  pathological input loses compression instead of producing an invalid stream.
+
 **Compression gets a search**
 
 - The Rust engine's deflate now looks at up to twenty-four earlier positions with the same three-byte start

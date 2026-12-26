@@ -27,10 +27,11 @@ here is measured against the reference engine in `src/`, not against an ideal.
 ## Compression
 
 - `inflate` reads all three block types and is complete.
-- `deflate` and `deflate_raw` write fixed Huffman codes over a search of up to twenty-four earlier positions.
-  That is a real compressor but a weaker one than zlib's dynamic Huffman: 245 bytes of repeated sentence come
-  out at 152 against node's 125, and twenty kilobytes at 260 against 166. A dynamic Huffman writer is the
-  next step, not a rewrite.
+- `deflate` and `deflate_raw` write dynamic Huffman blocks over a search of up to twenty-four earlier
+  positions, with a fixed block as the fallback when it is smaller or when the codes would need more than
+  fifteen bits. On the texts the tests use they pack to the same size as zlib: 123 against 125 bytes for a
+  repeated sentence, 164 against 166 for twenty kilobytes of it. A pathological input that overflows the
+  fifteen-bit limit loses compression rather than correctness.
 
 ## The checker
 

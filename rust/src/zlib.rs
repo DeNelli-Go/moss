@@ -376,10 +376,33 @@ impl Chain {
     }
 }
 
-fn deflate_body(data: &[u8]) -> Vec<u8> {
-    let mut writer = Writer::new();
-    writer.bits_low_first(1, 1);
-    writer.bits_low_first(1, 2);
+enum Token {
+    Literal(u8),
+    Match { length: usize, distance: usize },
+}
+
+fn length_code(length: usize) -> (usize, u32, u32) {
+    let mut index = LENGTH_BASE.len() - 1;
+    for at in 0..LENGTH_BASE.len() {
+        if (LENGTH_BASE[at] as usize) <= length {
+            index = at;
+        }
+    }
+    (257 + index, (length - LENGTH_BASE[index] as usize) as u32, LENGTH_EXTRA[index] as u32)
+}
+
+fn distance_code(distance: usize) -> (usize, u32, u32) {
+    let mut index = 0;
+    for at in 0..DISTANCE_BASE.len() {
+        if (DISTANCE_BASE[at] as usize) <= distance {
+            index = at;
+        }
+    }
+    (index, (distance - DISTANCE_BASE[index] as usize) as u32, DISTANCE_EXTRA[index] as u32)
+}
+
+fn tokens_of(data: &[u8]) -> Vec<Token> {
+    let mut tokens = Vec::new();
     let mut chain = Chain::new();
     let mut at = 0usize;
     while at < data.len() {
@@ -393,7 +416,7 @@ fn deflate_body(data: &[u8]) -> Vec<u8> {
                 }
             }
             if take >= 3 {
-                write_match(&mut writer, take, distance);
+                tokens.push(Token::Match { length: take, distance });
                 for offset in 0..take {
                     chain.insert(data, at + offset);
                 }
@@ -401,12 +424,232 @@ fn deflate_body(data: &[u8]) -> Vec<u8> {
                 continue;
             }
         }
-        write_literal(&mut writer, data[at] as u16);
+        tokens.push(Token::Literal(data[at]));
         chain.insert(data, at);
         at += 1;
     }
+    tokens
+}
+
+fn code_lengths(frequencies: &[u32], limit: u8) -> Option<Vec<u8>> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let mut lengths = vec![0u8; frequencies.len()];
+    let used: Vec<usize> = (0..frequencies.len()).filter(|at| frequencies[*at] > 0).collect();
+    if used.is_empty() {
+        return Some(lengths);
+    }
+    if used.len() == 1 {
+        lengths[used[0]] = 1;
+        return Some(lengths);
+    }
+    let mut nodes: Vec<(u32, i32, i32)> = used.iter().map(|at| (frequencies[*at], -1, -1)).collect();
+    let mut heap: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::new();
+    for at in 0..nodes.len() {
+        heap.push(Reverse((nodes[at].0, at)));
+    }
+    while heap.len() > 1 {
+        let Reverse((first, left)) = heap.pop()?;
+        let Reverse((second, right)) = heap.pop()?;
+        nodes.push((first.saturating_add(second), left as i32, right as i32));
+        let index = nodes.len() - 1;
+        heap.push(Reverse((nodes[index].0, index)));
+    }
+    let root = heap.pop()?.0.1;
+    let mut stack = vec![(root, 0u32)];
+    while let Some((index, depth)) = stack.pop() {
+        let (_, left, right) = nodes[index];
+        if left < 0 {
+            if depth as u8 > limit {
+                return None;
+            }
+            lengths[used[index]] = depth.max(1) as u8;
+            continue;
+        }
+        stack.push((left as usize, depth + 1));
+        stack.push((right as usize, depth + 1));
+    }
+    Some(lengths)
+}
+
+fn canonical(lengths: &[u8]) -> Vec<u32> {
+    let mut counts = [0u32; 16];
+    for length in lengths {
+        if *length > 0 {
+            counts[*length as usize] += 1;
+        }
+    }
+    let mut next = [0u32; 16];
+    let mut code = 0u32;
+    for bits in 1..16 {
+        code = (code + counts[bits - 1]) << 1;
+        next[bits] = code;
+    }
+    let mut codes = vec![0u32; lengths.len()];
+    for (symbol, length) in lengths.iter().enumerate() {
+        if *length > 0 {
+            codes[symbol] = next[*length as usize];
+            next[*length as usize] += 1;
+        }
+    }
+    codes
+}
+
+fn run_lengths(lengths: &[u8]) -> Vec<(u8, u8)> {
+    let mut out: Vec<(u8, u8)> = Vec::new();
+    let mut at = 0usize;
+    while at < lengths.len() {
+        let value = lengths[at];
+        let mut run = 1usize;
+        while at + run < lengths.len() && lengths[at + run] == value {
+            run += 1;
+        }
+        if value == 0 {
+            let mut left = run;
+            while left >= 11 {
+                let take = left.min(138);
+                out.push((18, (take - 11) as u8));
+                left -= take;
+            }
+            while left >= 3 {
+                let take = left.min(10);
+                out.push((17, (take - 3) as u8));
+                left -= take;
+            }
+            for _ in 0..left {
+                out.push((0, 0));
+            }
+        } else {
+            out.push((value, 0));
+            let mut left = run - 1;
+            while left >= 3 {
+                let take = left.min(6);
+                out.push((16, (take - 3) as u8));
+                left -= take;
+            }
+            for _ in 0..left {
+                out.push((value, 0));
+            }
+        }
+        at += run;
+    }
+    out
+}
+
+const CODE_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+fn fixed_body(tokens: &[Token]) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.bits_low_first(1, 1);
+    writer.bits_low_first(1, 2);
+    for token in tokens {
+        match token {
+            Token::Literal(byte) => write_literal(&mut writer, *byte as u16),
+            Token::Match { length, distance } => write_match(&mut writer, *length, *distance),
+        }
+    }
     write_literal(&mut writer, 256);
     writer.finish()
+}
+
+fn dynamic_body(tokens: &[Token]) -> Option<Vec<u8>> {
+    let mut literal_freq = vec![0u32; 286];
+    let mut distance_freq = vec![0u32; 30];
+    for token in tokens {
+        match token {
+            Token::Literal(byte) => literal_freq[*byte as usize] += 1,
+            Token::Match { length, distance } => {
+                literal_freq[length_code(*length).0] += 1;
+                distance_freq[distance_code(*distance).0] += 1;
+            }
+        }
+    }
+    literal_freq[256] += 1;
+    if distance_freq.iter().all(|count| *count == 0) {
+        distance_freq[0] = 1;
+    }
+    let literal_lengths = code_lengths(&literal_freq, 15)?;
+    let distance_lengths = code_lengths(&distance_freq, 15)?;
+    let mut nlit = 257usize;
+    for (at, length) in literal_lengths.iter().enumerate() {
+        if *length > 0 {
+            nlit = nlit.max(at + 1);
+        }
+    }
+    let mut ndist = 1usize;
+    for (at, length) in distance_lengths.iter().enumerate() {
+        if *length > 0 {
+            ndist = ndist.max(at + 1);
+        }
+    }
+    let mut combined: Vec<u8> = Vec::with_capacity(nlit + ndist);
+    combined.extend_from_slice(&literal_lengths[..nlit]);
+    combined.extend_from_slice(&distance_lengths[..ndist]);
+    let runs = run_lengths(&combined);
+    let mut code_freq = vec![0u32; 19];
+    for (symbol, _) in &runs {
+        code_freq[*symbol as usize] += 1;
+    }
+    let code_lengths_used = code_lengths(&code_freq, 7)?;
+    let code_codes = canonical(&code_lengths_used);
+    let mut nclen = 4usize;
+    for at in 0..19 {
+        if code_lengths_used[CODE_ORDER[at]] > 0 {
+            nclen = nclen.max(at + 1);
+        }
+    }
+    let literal_codes = canonical(&literal_lengths);
+    let distance_codes = canonical(&distance_lengths);
+    let mut writer = Writer::new();
+    writer.bits_low_first(1, 1);
+    writer.bits_low_first(2, 2);
+    writer.bits_low_first((nlit - 257) as u32, 5);
+    writer.bits_low_first((ndist - 1) as u32, 5);
+    writer.bits_low_first((nclen - 4) as u32, 4);
+    for at in 0..nclen {
+        writer.bits_low_first(code_lengths_used[CODE_ORDER[at]] as u32, 3);
+    }
+    for (symbol, extra) in &runs {
+        let at = *symbol as usize;
+        writer.code_high_first(code_codes[at], code_lengths_used[at] as u32);
+        match symbol {
+            16 => writer.bits_low_first(*extra as u32, 2),
+            17 => writer.bits_low_first(*extra as u32, 3),
+            18 => writer.bits_low_first(*extra as u32, 7),
+            _ => {}
+        }
+    }
+    for token in tokens {
+        match token {
+            Token::Literal(byte) => {
+                let at = *byte as usize;
+                writer.code_high_first(literal_codes[at], literal_lengths[at] as u32);
+            }
+            Token::Match { length, distance } => {
+                let (symbol, extra, bits) = length_code(*length);
+                writer.code_high_first(literal_codes[symbol], literal_lengths[symbol] as u32);
+                if bits > 0 {
+                    writer.bits_low_first(extra, bits);
+                }
+                let (symbol, extra, bits) = distance_code(*distance);
+                writer.code_high_first(distance_codes[symbol], distance_lengths[symbol] as u32);
+                if bits > 0 {
+                    writer.bits_low_first(extra, bits);
+                }
+            }
+        }
+    }
+    writer.code_high_first(literal_codes[256], literal_lengths[256] as u32);
+    Some(writer.finish())
+}
+
+fn deflate_body(data: &[u8]) -> Vec<u8> {
+    let tokens = tokens_of(data);
+    let fixed = fixed_body(&tokens);
+    match dynamic_body(&tokens) {
+        Some(dynamic) if dynamic.len() < fixed.len() => dynamic,
+        _ => fixed,
+    }
 }
 
 fn adler32(data: &[u8]) -> u32 {

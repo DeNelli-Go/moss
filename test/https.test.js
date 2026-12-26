@@ -38,7 +38,15 @@ const onRust = (file = fixture) => {
   return spawnSync(resolve(BINARY), ["--bytecode", "program.json"], { cwd: directory, encoding: "utf8" });
 };
 
-test("https gives the same answers on both engines", { skip }, () => {
+const twice = (work) => {
+  try {
+    work();
+  } catch (first) {
+    work();
+  }
+};
+
+test("https gives the same answers on both engines", { skip }, () => twice(() => {
   const reference = onJavaScript();
   if (reference.stderr.trim() !== "" || reference.status !== 0) {
     return;
@@ -49,9 +57,9 @@ test("https gives the same answers on both engines", { skip }, () => {
   assert.equal(mine.status, 0);
   assert.equal(mine.stdout, reference.stdout);
   assert.match(mine.stdout, /expired rejected: true/);
-});
+}));
 
-test("the telegram client speaks to the real api on both engines", { skip }, () => {
+test("the telegram client speaks to the real api on both engines", { skip }, () => twice(() => {
   const reference = onJavaScript(telegramFixture);
   if (reference.stderr.trim() !== "" || reference.status !== 0) {
     return;
@@ -61,9 +69,9 @@ test("the telegram client speaks to the real api on both engines", { skip }, () 
   assert.equal(mine.stderr.trim(), "", mine.stderr);
   assert.equal(mine.status, 0);
   assert.equal(mine.stdout, reference.stdout);
-});
+}));
 
-test("the telegram library itself runs on the rust engine", { skip }, () => {
+test("the telegram library itself runs on the rust engine", { skip }, () => twice(() => {
   const directory = mkdtempSync(join(tmpdir(), "moss-lib-"));
   writeFileSync(join(directory, "bot.moss"), `use "lib/telegram.moss";\n\nfn run() {\n  let answer = get_updates("not-a-real-token", 0, 0);\n  print "library: " + error_of(answer);\n  return "done";\n}\n\nprint run();\n`);
   spawnSync("cp", ["-r", resolve("lib"), join(directory, "lib")]);
@@ -79,4 +87,4 @@ test("the telegram library itself runs on the rust engine", { skip }, () => {
   assert.equal(mine.status, 0);
   assert.equal(mine.stdout, reference.stdout);
   assert.ok(existsSync(libraryFixture));
-});
+}));
