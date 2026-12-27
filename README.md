@@ -35,7 +35,7 @@ two crates, 28 packages in the lock file, a binary that goes from 1.0 MB to 2.4 
 that goes from nine seconds to twenty-eight. A cipher suite written by hand would be a liability, not
 an achievement. The dependencies are gated to non-wasm targets, so the browser build still has none.
 
-Playground: https://shamilhabeebnelli.github.io/moss/playground/ - the whole language compiles and runs in
+Playground: https://denelli-go.github.io/moss/playground/ - the whole language compiles and runs in
 the browser, no server.
 
 ## The language in one page
