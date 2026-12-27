@@ -712,8 +712,13 @@ that fails answers 500 with `moss: <the error>` in the body. `test/serve.test.js
 on both engines and checks that every route answers with the same status, the same content type and the
 same bytes, the failing handler included.
 
-What it does not do: one port per program, and no TLS on the server side. A request body can arrive with a
-length or chunked, which is what a browser sends when it uploads without one, and both are read.
+`serve_tls(port, handler, "cert.pem", "key.pem")` is the same server over https, on both engines: the files are
+read at startup and a missing or unusable one stops the program before it listens, rather than serving plain
+http and hoping nobody notices. A request body can arrive with a length or chunked, which is what a browser
+sends when it uploads without one, and both are read.
+
+What it does not do: one port per program, one certificate per server with no SNI and no client certificates,
+and no automatic renewal.
 
 ## The specification
 

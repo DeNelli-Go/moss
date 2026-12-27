@@ -1,0 +1,16 @@
+fn handle(req) {
+  if (req.path == "/hello") {
+    return { status: 200, body: "secure hello", type: "text/plain; charset=utf-8" };
+  }
+  if (req.path == "/echo") {
+    return { status: 201, body: req.method + " " + req.body, type: "text/plain; charset=utf-8" };
+  }
+  return { status: 404, body: "no such page", type: "text/plain; charset=utf-8" };
+}
+
+fn start() {
+  let port = unwrap(parse_number(bytes_text(read_bytes("port.txt")?)?));
+  serve_tls(port, handle, "cert.pem", "key.pem");
+}
+
+start();

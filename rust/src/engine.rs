@@ -228,7 +228,7 @@ pub fn key_text(value: &Value) -> String {
     }
 }
 
-pub const BUILTINS: [&str; 84] = [
+pub const BUILTINS: [&str; 85] = [
     "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
     "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
     "http_get_bytes", "http_post_bytes", "http_get_bytes_for", "http_post_bytes_for", "env", "parse_json", "read_file", "write_file", "append_file",
@@ -237,7 +237,7 @@ pub const BUILTINS: [&str; 84] = [
     "print", "json_parse", "json_stringify", "abs", "floor", "ceil", "round", "sqrt", "min", "max",
     "trim", "contains", "replace", "slice", "sort", "reverse", "sum", "text", "html", "json",
     "redirect", "status", "query", "clock", "test", "assert_equal", "assert_true", "ok", "err",
-    "is_ok", "is_err", "unwrap", "unwrap_or", "error_of", "serve", "gc", "heap_stats",
+    "is_ok", "is_err", "unwrap", "unwrap_or", "error_of", "serve", "serve_tls", "gc", "heap_stats",
     "list_dir", "make_dir", "remove_file", "rename_file", "file_size",
 ];
 
@@ -260,7 +260,7 @@ pub struct Machine {
     pub steps: u64,
     pub max_steps: u64,
     pub argv: Vec<String>,
-    pub serve_calls: Vec<(u16, Value)>,
+    pub serve_calls: Vec<(u16, Value, Option<(String, String)>)>,
     pub serving: bool,
 }
 
@@ -1336,7 +1336,30 @@ impl Machine {
                     Some(Value::Function(closure)) => Value::Function(closure.clone()),
                     _ => return Err(format!("serve() needs a handler function at line {line}")),
                 };
-                self.serve_calls.push((port, handler));
+                self.serve_calls.push((port, handler, None));
+                Ok(Value::Nil)
+            }
+            "serve_tls" => {
+                if !self.serving {
+                    return Err(format!("serve_tls() needs the moss server: run moss-rs --serve yourprogram.json at line {line}"));
+                }
+                let port = match args.first() {
+                    Some(Value::Number(number)) => *number as u16,
+                    _ => return Err(format!("serve_tls() needs a port number at line {line}")),
+                };
+                let handler = match args.get(1) {
+                    Some(Value::Function(closure)) => Value::Function(closure.clone()),
+                    _ => return Err(format!("serve_tls() needs a handler function at line {line}")),
+                };
+                let certificate = match args.get(2) {
+                    Some(Value::Text(content)) => content.to_string(),
+                    _ => return Err(format!("serve_tls() needs the path to a certificate at line {line}")),
+                };
+                let key = match args.get(3) {
+                    Some(Value::Text(content)) => content.to_string(),
+                    _ => return Err(format!("serve_tls() needs the path to a key at line {line}")),
+                };
+                self.serve_calls.push((port, handler, Some((certificate, key))));
                 Ok(Value::Nil)
             }
             other => Err(no_host(other, line)),
@@ -1420,10 +1443,14 @@ pub fn serve_main(text: &str, argv: Vec<String>, workers: usize) -> Result<(), S
     if machine.serve_calls.len() > 1 {
         return Err("the rust engine serves one port at a time, and this program called serve() more than once".to_string());
     }
-    let (port, handler) = machine.serve_calls[0].clone();
+    let (port, handler, tls) = machine.serve_calls[0].clone();
     let handler = match handler {
         Value::Function(closure) => closure,
         _ => return Err("serve() needs a handler function".to_string()),
+    };
+    let tls = match tls {
+        Some((certificate, key)) => Some(crate::tls::load_config(&certificate, &key)?),
+        None => None,
     };
     let count = if workers > 0 { workers.min(32) } else { 2 };
     let listener = std::net::TcpListener::bind(("0.0.0.0", port)).map_err(|error| format!("cannot listen on port {port}: {error}"))?;
@@ -1433,10 +1460,11 @@ pub fn serve_main(text: &str, argv: Vec<String>, workers: usize) -> Result<(), S
         let text = text.to_string();
         let listener = listener.clone();
         let sender = sender.clone();
+        let tls = tls.clone();
         std::thread::spawn(move || match worker_machine(&text) {
             Ok((mut machine, handler, constants)) => {
                 let _ = sender.send(Ok(()));
-                serve_connections(listener, &mut machine, handler, constants);
+                serve_connections(listener, &mut machine, handler, constants, tls.clone());
             }
             Err(error) => {
                 let _ = sender.send(Err(error));
@@ -1451,8 +1479,9 @@ pub fn serve_main(text: &str, argv: Vec<String>, workers: usize) -> Result<(), S
             Err(_) => break,
         }
     }
-    println!("moss: listening on http://localhost:{port} with {count} worker(s)");
-    serve_connections(listener, &mut machine, handler, program.constants.clone());
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    println!("moss: listening on {scheme}://localhost:{port} with {count} worker(s)");
+    serve_connections(listener, &mut machine, handler, program.constants.clone(), tls);
     Ok(())
 }
 
@@ -1468,7 +1497,7 @@ fn worker_machine(text: &str) -> Result<(Machine, Rc<Closure>, Rc<Vec<Constant>>
     };
     machine.execute(program.main.clone(), program.constants.clone())?;
     let handler = match machine.serve_calls.first() {
-        Some((_, value)) => value.clone(),
+        Some((_, value, _)) => value.clone(),
         None => return Err("this program never called serve(), so there is nothing to listen on".to_string()),
     };
     match handler {
@@ -1477,30 +1506,58 @@ fn worker_machine(text: &str) -> Result<(Machine, Rc<Closure>, Rc<Vec<Constant>>
     }
 }
 
-fn serve_connections(listener: std::sync::Arc<std::net::TcpListener>, machine: &mut Machine, handler: Rc<Closure>, constants: Rc<Vec<Constant>>) {
+fn serve_connections(
+    listener: std::sync::Arc<std::net::TcpListener>,
+    machine: &mut Machine,
+    handler: Rc<Closure>,
+    constants: Rc<Vec<Constant>>,
+    tls: Option<std::sync::Arc<rustls::ServerConfig>>,
+) {
     for incoming in listener.incoming() {
         let mut stream = match incoming {
             Ok(stream) => stream,
             Err(_) => continue,
         };
-        let request = match crate::serve::read_request(&stream) {
-            Ok(request) => request,
-            Err(_) => {
-                let _ = crate::serve::write_response(&mut stream, 400, "text/plain; charset=utf-8", None, "moss: the request could not be read");
-                continue;
+        match &tls {
+            Some(config) => {
+                let connection = match rustls::ServerConnection::new(config.clone()) {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        eprintln!("moss: tls could not start on a connection: {error}");
+                        continue;
+                    }
+                };
+                let mut secure = rustls::StreamOwned::new(connection, stream);
+                handle_connection(&mut secure, machine, &handler, &constants);
             }
-        };
-        let message = request_value(&request);
-        machine.steps = 0;
-        machine.max_steps = 20_000_000;
-        match machine.call_closure(handler.clone(), vec![message], &constants) {
-            Ok(reply) => {
-                let (status, body, content_type, location) = read_reply(&reply);
-                let _ = crate::serve::write_response(&mut stream, status, &content_type, location.as_deref(), &body);
-            }
-            Err(error) => {
-                let _ = crate::serve::write_response(&mut stream, 500, "text/plain; charset=utf-8", None, &format!("moss: {error}"));
-            }
+            None => handle_connection(&mut stream, machine, &handler, &constants),
+        }
+    }
+}
+
+fn handle_connection<S: std::io::Read + std::io::Write>(
+    stream: &mut S,
+    machine: &mut Machine,
+    handler: &Rc<Closure>,
+    constants: &Rc<Vec<Constant>>,
+) {
+    let request = match crate::serve::read_request(stream) {
+        Ok(request) => request,
+        Err(error) => {
+            let _ = crate::serve::write_response(stream, 400, "text/plain; charset=utf-8", None, &format!("moss: {error}"));
+            return;
+        }
+    };
+    let message = request_value(&request);
+    machine.steps = 0;
+    machine.max_steps = 20_000_000;
+    match machine.call_closure(handler.clone(), vec![message], constants) {
+        Ok(reply) => {
+            let (status, body, content_type, location) = read_reply(&reply);
+            let _ = crate::serve::write_response(stream, status, &content_type, location.as_deref(), &body);
+        }
+        Err(error) => {
+            let _ = crate::serve::write_response(stream, 500, "text/plain; charset=utf-8", None, &format!("moss: {error}"));
         }
     }
 }
