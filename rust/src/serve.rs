@@ -1,5 +1,4 @@
 use std::io::{BufReader, Read, Write};
-use std::net::TcpStream;
 
 pub struct Request {
     pub method: String,
@@ -9,7 +8,7 @@ pub struct Request {
     pub body: String,
 }
 
-fn read_line(reader: &mut BufReader<TcpStream>) -> Result<String, String> {
+fn read_line<R: Read>(reader: &mut BufReader<R>) -> Result<String, String> {
     let mut line = Vec::new();
     let mut byte = [0u8; 1];
     loop {
@@ -72,8 +71,8 @@ fn split_query(text: &str) -> Vec<(String, String)> {
     pairs
 }
 
-pub fn read_request(stream: &TcpStream) -> Result<Request, String> {
-    let mut reader = BufReader::new(stream.try_clone().map_err(|error| format!("read failed: {error}"))?);
+pub fn read_request<R: Read>(stream: &mut R) -> Result<Request, String> {
+    let mut reader = BufReader::new(stream);
     let start = read_line(&mut reader)?;
     let mut parts = start.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
@@ -162,7 +161,7 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-pub fn write_response(stream: &mut TcpStream, status: u16, content_type: &str, location: Option<&str>, body: &str) -> Result<(), String> {
+pub fn write_response<W: Write>(stream: &mut W, status: u16, content_type: &str, location: Option<&str>, body: &str) -> Result<(), String> {
     let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
     head.push_str(&format!("content-type: {content_type}\r\n"));
     head.push_str(&format!("content-length: {}\r\n", body.len()));

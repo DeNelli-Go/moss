@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import { fileHost } from "../src/host.js";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import { createInterface } from "node:readline";
 import { evaluate } from "../src/moss.js";
 import { format } from "../src/format.js";
@@ -103,8 +104,8 @@ const toValue = (value) => {
 const startServers = async (pending, file, output) => {
   const pool = new WorkerPool({ file, size: poolSize(workers) });
   await pool.start();
-  for (const { port } of pending) {
-    const server = createServer(async (request, response) => {
+  for (const { port, options } of pending) {
+    const answer = async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString("utf8");
@@ -129,8 +130,12 @@ const startServers = async (pending, file, output) => {
         response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
         response.end(`moss: ${error.message}`);
       }
-    });
-    server.listen(port, () => console.log(`moss: listening on http://localhost:${port} with ${pool.size} worker(s)`));
+    };
+    const server = options
+      ? createSecureServer({ cert: readFileSync(options.cert), key: readFileSync(options.key) }, answer)
+      : createServer(answer);
+    const scheme = options ? "https" : "http";
+    server.listen(port, () => console.log(`moss: listening on ${scheme}://localhost:${port} with ${pool.size} worker(s)`));
   }
 };
 
@@ -321,7 +326,7 @@ if (file) {
     const result = run(bytecode, { output, http: requestSync, env: (name) => process.env[name],
                                    ...fileHost(args.slice(fileAt + 1)),
                                    onOutput: (line) => console.log(line),
-                                   host: serve ? { onServe: (port, handler) => pending.push({ port, handler }) } : null,
+                                   host: serve ? { onServe: (port, handler, options) => pending.push({ port, handler, options }) } : null,
                                    maxSteps: 500_000_000 });
     result.warnings = bytecode.warnings || [];
     for (const warning of result.warnings) console.error(`moss: warning: ${warning}`);

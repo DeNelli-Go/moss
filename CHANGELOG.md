@@ -8,6 +8,20 @@
   playground footer. The GPL-3.0 and LGPL-3.0 files are gone. It is a deliberate exception to the
   GPL/LGPL/Fork-and-Use rule on his other repositories, which are unchanged.
 
+**TLS serving on both engines**
+
+- `serve_tls(port, handler, certificate, key)` serves https, on both engines: the Rust engine builds a rustls
+  server from the certificate and key files, the JavaScript engine hands the same two files to node's https
+  server. The certificate and key are read at startup, and a missing or unusable file stops the program with a
+  clear error before it listens.
+- No new crate: the server side uses the same rustls the client already had, and the PEM reader is a few lines
+  over the engine's own base64 decoder.
+- `test/serve.test.js` generates a throwaway certificate with openssl, serves the same program over TLS on both
+  engines, and compares status, content type and body for a route and a missing page, checking that the
+  connection really negotiated TLS.
+- The Rust engine's server loop now works over any byte stream, so http and https share one request reader and
+  one response writer rather than two copies.
+
 **Compression catches up with zlib**
 
 - The Rust engine's deflate writes dynamic Huffman blocks now: it counts the symbols it actually used, builds

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
+import { Agent as HttpsAgent, get as httpsGet } from "node:https";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadModules } from "../src/modules.js";
@@ -25,6 +27,7 @@ const encodeBytecode = (bytecode) => {
 };
 
 const fixture = resolve("test/fixtures/host/serve.moss");
+const tlsFixture = resolve("test/fixtures/host/serve-tls.moss");
 
 const waitForListening = (child) => new Promise((done, fail) => {
   let seen = "";
@@ -113,5 +116,58 @@ test("a failing handler answers with the same 500 and the same words", { skip },
   } finally {
     onJavaScript.stop();
     onRust.stop();
+  }
+});
+
+const makeCertificate = (directory) => spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes",
+  "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem"), "-days", "2", "-subj", "/CN=localhost"],
+  { encoding: "utf8" }).status === 0;
+
+const startTlsServers = async () => {
+  const onJavaScript = await (async () => {
+    const port = 8800 + Math.floor(Math.random() * 90);
+    const directory = mkdtempSync(join(tmpdir(), "moss-tls-"));
+    if (!makeCertificate(directory)) return null;
+    writeFileSync(join(directory, "port.txt"), String(port));
+    const child = spawn("node", [resolve("bin/moss.js"), "--serve", tlsFixture], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
+    await waitForListening(child);
+    return { port, stop: () => child.kill() };
+  })();
+  if (!onJavaScript) return null;
+  const onRust = await (async () => {
+    const port = 8900 + Math.floor(Math.random() * 90);
+    const directory = mkdtempSync(join(tmpdir(), "moss-tls-rs-"));
+    makeCertificate(directory);
+    writeFileSync(join(directory, "port.txt"), String(port));
+    writeFileSync(join(directory, "program.json"), encodeBytecode(compileModules(loadModules(tlsFixture))));
+    const child = spawn(resolve(BINARY), ["--serve", "program.json"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
+    await waitForListening(child);
+    return { port, stop: () => child.kill() };
+  })();
+  return { onJavaScript, onRust };
+};
+
+const askSecure = (port, path) => new Promise((done, fail) => {
+  const call = httpsGet({ host: "127.0.0.1", port, path, agent: new HttpsAgent({ rejectUnauthorized: false }) }, (answer) => {
+    let body = "";
+    answer.on("data", (chunk) => { body += chunk; });
+    answer.on("end", () => done({ status: answer.statusCode, type: answer.headers["content-type"], body, protocol: answer.socket.getProtocol() }));
+  });
+  call.on("error", fail);
+});
+
+test("https serving gives the same answers on both engines", { skip }, async () => {
+  const started = await startTlsServers();
+  if (!started) return;
+  try {
+    for (const path of ["/hello", "/missing"]) {
+      const reference = await askSecure(started.onJavaScript.port, path);
+      const mine = await askSecure(started.onRust.port, path);
+      assert.deepEqual(mine, reference, path);
+      assert.match(mine.protocol, /^TLSv1/);
+    }
+  } finally {
+    started.onJavaScript.stop();
+    started.onRust.stop();
   }
 });

@@ -655,6 +655,18 @@ export function createBuiltins(output, host = null, controls = null) {
     return null;
   });
 
+  define("serve_tls", 4, (args, line) => {
+    const [port, handler, certificate, key] = args;
+    if (!isNumber(port)) throw new RuntimeError("serve_tls() needs a port number", line);
+    if (!isFunction(handler)) throw new RuntimeError("serve_tls() needs a handler function", line);
+    if (!isString(certificate)) throw new RuntimeError("serve_tls() needs the path to a certificate", line);
+    if (!isString(key)) throw new RuntimeError("serve_tls() needs the path to a key", line);
+    if (!host) throw new RuntimeError("serve_tls() needs the moss server: run node bin/moss.js --serve yourfile.moss", line);
+    host.onServe(port, handler, { cert: certificate, key });
+    if (controls) controls.heap.pin(handler);
+    return null;
+  });
+
   define("gc", 0, () => {
     if (!controls) return 0;
     return controls.heap.collect(controls.roots()).live;

@@ -3,6 +3,8 @@ mod bytecode;
 mod bytes;
 mod http;
 mod serve;
+#[cfg(not(target_arch = "wasm32"))]
+mod tls;
 mod zlib;
 mod engine;
 mod json;

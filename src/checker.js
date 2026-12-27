@@ -25,7 +25,7 @@ const BUILTIN_TYPES = new Map([
   ["clock", "fn() -> number"], ["print", "fn(any) -> nil"],
   ["text", "fn(any) -> map<string>"], ["html", "fn(any) -> map<string>"], ["json", "fn(any) -> map<string>"],
   ["status", "fn(number, map<string>) -> map<string>"], ["redirect", "fn(string) -> map<string>"],
-  ["query", "fn(map<string>, string, any) -> any"], ["serve", "fn(number, fn(any) -> any) -> nil"],
+  ["query", "fn(map<string>, string, any) -> any"], ["serve", "fn(number, fn(any) -> any) -> nil"], ["serve_tls", "fn(number, any, string, string) -> nil"],
   ["ok", "fn(any) -> result<any>"], ["err", "fn(string) -> result<any>"],
   ["is_ok", "fn(result<any>) -> boolean"], ["is_err", "fn(result<any>) -> boolean"],
   ["unwrap", "fn(result<any>) -> any"], ["unwrap_or", "fn(result<any>, any) -> any"],

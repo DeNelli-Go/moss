@@ -19,7 +19,8 @@ here is measured against the reference engine in `src/`, not against an ideal.
 ## The server
 
 - One port per program. A second `serve()` call is refused with a clear error rather than served.
-- No TLS on the server side: `serve()` speaks plain http only. The client side does speak https.
+- TLS on the server side comes from files and one certificate: `serve_tls(port, handler, cert, key)`. There is
+  no automatic certificate renewal, no SNI with more than one certificate, and no client certificates.
 - No streaming, no server-sent events, no websockets, and no request size or time limit: a handler that never
   returns holds its worker for ever.
 - The pool is threads with a separate machine and heap each, so a global counter is not shared between them.
