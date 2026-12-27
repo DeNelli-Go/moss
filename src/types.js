@@ -42,9 +42,11 @@ const splitTop = (text) => {
   const parts = [];
   let depth = 0;
   let current = "";
+  let previous = "";
   for (const character of text) {
     if (character === "(" || character === "<") depth += 1;
-    if (character === ")" || character === ">") depth -= 1;
+    if ((character === ")" || character === ">") && !(character === ">" && previous === "-")) depth -= 1;
+    previous = character;
     if (character === "," && depth === 0) {
       parts.push(current.trim());
       current = "";

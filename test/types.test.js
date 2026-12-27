@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { compile } from "../src/compiler.js";
 import { runSource } from "../src/moss.js";
 import { CheckError } from "../src/checker.js";
+import { signature } from "../src/types.js";
 
 const checkSource = (source) => compile(source);
 
@@ -98,4 +99,12 @@ test("every shipped library passes its own type check", async () => {
     if (!name.endsWith(".moss")) continue;
     assert.doesNotThrow(() => compileModules(loadModules(join(directory, name))), name);
   }
+});
+
+test("a signature with a function in the middle keeps its parameters apart", () => {
+  const shape = signature("fn(number, fn(any) -> any, string, string) -> nil");
+  assert.deepEqual(shape.params, ["number", "fn(any) -> any", "string", "string"]);
+  assert.equal(shape.returns, "nil");
+  const generic = signature("fn(map<string>, string, any) -> any");
+  assert.deepEqual(generic.params, ["map<string>", "string", "any"]);
 });
