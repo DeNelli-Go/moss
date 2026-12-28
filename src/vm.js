@@ -14,8 +14,8 @@ export class RuntimeError extends Error {
 
 const where = (reason, line, column, file) => {
   if (!line) return reason;
-  const place = column ? `${line}:${column}` : `${line}`;
-  return `${reason} at ${file ? `${file}:` : ""}${place}`;
+  if (!column && !file) return `${reason} at line ${line}`;
+  return `${reason} at ${file ? `${file}:` : ""}${line}${column ? `:${column}` : ""}`;
 };
 
 const stamp = (error, at, bytecode) => {
