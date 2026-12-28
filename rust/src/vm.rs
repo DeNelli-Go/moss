@@ -64,6 +64,7 @@ pub struct Function {
     pub body: Vec<Located>,
     pub closure: Rc<RefCell<Env>>,
     pub table: Rc<Vec<Option<Slot>>>,
+    pub file: String,
 }
 
 impl fmt::Display for Value {
@@ -207,6 +208,7 @@ pub struct Machine {
     globals: Rc<RefCell<Env>>,
     base: PathBuf,
     modules: HashMap<PathBuf, Value>,
+    current_file: String,
     module_names: HashMap<String, PathBuf>,
     module_paths: HashMap<PathBuf, String>,
     loading: Vec<PathBuf>,
@@ -227,6 +229,7 @@ impl Machine {
             globals: Env::new(None),
             base,
             modules: HashMap::new(),
+            current_file: String::new(),
             module_names: HashMap::new(),
             module_paths: HashMap::new(),
             loading: Vec::new(),
@@ -374,7 +377,9 @@ impl Machine {
         let directory = resolved.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
         let parent_base = std::mem::replace(&mut self.base, directory);
         self.loading.push(resolved.clone());
+        let caller_file = std::mem::replace(&mut self.current_file, resolved.display().to_string());
         let loaded = self.run_module(&resolved, &name, &mut program, ids);
+        self.current_file = caller_file;
         self.loading.pop();
         self.base = parent_base;
         if loaded.is_err() {
@@ -402,6 +407,7 @@ impl Machine {
                             body: body.clone(),
                             closure: scope.clone(),
                             table: self.table.clone(),
+                            file: self.current_file.clone(),
                         };
                         let value = Value::Function(Rc::new(function));
                         if let Some(slot) = self.slot_of(*id) {
@@ -435,7 +441,8 @@ impl Machine {
     }
 
     pub fn set_entry(&mut self, path: &str) {
-        let resolved = self.resolve(path);
+        let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+        self.current_file = resolved.display().to_string();
         self.loading.push(resolved.clone());
         if let Ok(name) = self.declared_name(&resolved) {
             self.module_names.insert(name.clone(), resolved.clone());
@@ -480,11 +487,23 @@ impl Machine {
 
     fn execute_block(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<(), String> {
         for statement in statements {
-            if let Flow::Return(value) = self.execute(&statement.kind, scope.clone())? {
+            let flow = match self.execute(&statement.kind, scope.clone()) {
+                Ok(flow) => flow,
+                Err(error) => return Err(self.stamp(error, statement.line, statement.column)),
+            };
+            if let Flow::Return(value) = flow {
                 return Err(format!("return outside a function: {value}"));
             }
         }
         Ok(())
+    }
+
+    fn stamp(&self, error: String, line: usize, column: usize) -> String {
+        if error.starts_with('\u{1}') || has_position(&error) {
+            return error;
+        }
+        let file = if self.current_file.is_empty() { "?".to_string() } else { self.current_file.clone() };
+        format!("{file}:{line}:{column}: {error}")
     }
 
     fn execute(&mut self, statement: &Stmt, scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
@@ -505,6 +524,7 @@ impl Machine {
                     body: body.clone(),
                     closure: scope.clone(),
                     table: self.table.clone(),
+                    file: self.current_file.clone(),
                 };
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
                 Env::define(&scope, index, Value::Function(Rc::new(function)));
@@ -585,6 +605,7 @@ impl Machine {
                     body: body.clone(),
                     closure: scope.clone(),
                     table: self.table.clone(),
+                    file: self.current_file.clone(),
                 };
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
                 Env::define(&scope, index, Value::Function(Rc::new(function)));
@@ -620,7 +641,11 @@ impl Machine {
 
     fn run_in(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
         for statement in statements {
-            match self.execute(&statement.kind, scope.clone())? {
+            let flow = match self.execute(&statement.kind, scope.clone()) {
+                Ok(flow) => flow,
+                Err(error) => return Err(self.stamp(error, statement.line, statement.column)),
+            };
+            match flow {
                 Flow::Normal => {}
                 other => return Ok(other),
             }
@@ -684,6 +709,7 @@ impl Machine {
                     body: body.clone(),
                     closure: scope,
                     table: self.table.clone(),
+                    file: self.current_file.clone(),
                 };
                 Ok(Value::Function(Rc::new(function)))
             }
@@ -812,12 +838,14 @@ impl Machine {
                     let slot = self.slot_of(*param_id).map(|slot| slot.index).unwrap_or(index);
                     Env::define(&scope, slot, args[index].clone());
                 }
+                let caller_file = std::mem::replace(&mut self.current_file, function.file.clone());
                 let answer = match self.run_in(&function.body, scope) {
                     Ok(Flow::Return(value)) => Ok(value),
                     Ok(_) => Ok(Value::Nil),
                     Err(error) if error == PROPAGATE => Ok(self.propagated.take().unwrap_or(Value::Nil)),
                     Err(error) => Err(error),
                 };
+                self.current_file = caller_file;
                 self.table = outer;
                 answer
             }
@@ -1433,4 +1461,12 @@ mod module_tests {
         let output = run_file(&directory.join("main.moss")).unwrap();
         assert_eq!(output, vec!["1".to_string(), "2".to_string()]);
     }
+}
+
+fn has_position(error: &str) -> bool {
+    let Some((head, _)) = error.split_once(": ") else {
+        return false;
+    };
+    let parts: Vec<&str> = head.rsplitn(3, ':').collect();
+    parts.len() == 3 && parts[0].parse::<usize>().is_ok() && parts[1].parse::<usize>().is_ok()
 }

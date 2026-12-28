@@ -24,6 +24,10 @@ impl Parser {
         self.tokens[self.at].line
     }
 
+    fn column(&self) -> usize {
+        self.tokens[self.at].column
+    }
+
     fn advance(&mut self) -> Token {
         let token = self.tokens[self.at].token.clone();
         if self.at + 1 < self.tokens.len() {
@@ -114,8 +118,9 @@ impl Parser {
         let mut statements = Vec::new();
         while !matches!(self.peek(), Token::End) {
             let line = self.line();
+            let column = self.column();
             let kind = self.statement()?;
-            statements.push(Located { line, kind });
+            statements.push(Located { line, column, kind });
         }
         Ok(statements)
     }
@@ -128,8 +133,9 @@ impl Parser {
                 return Err(format!("a block was never closed at line {}", self.line()));
             }
             let line = self.line();
+            let column = self.column();
             let kind = self.statement()?;
-            statements.push(Located { line, kind });
+            statements.push(Located { line, column, kind });
         }
         self.expect_operator("}")?;
         Ok(statements)
@@ -255,8 +261,9 @@ impl Parser {
                 self.advance();
                 if self.check_keyword("if") {
                     let line = self.line();
+                    let column = self.column();
                     let kind = self.statement()?;
-                    else_body.push(Located { line, kind });
+                    else_body.push(Located { line, column, kind });
                 } else {
                     else_body = self.block()?;
                 }

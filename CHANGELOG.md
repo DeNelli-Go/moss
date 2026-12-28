@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**Where a runtime error happened**
+
+- Both engines now name the file, line and column of a runtime error: `main.moss:2:9: index 10 is outside a
+  list of 3` on the Rust engine, `index 10 is outside a list of 3 at main.moss:2:9` on the JavaScript machine.
+  Before this, the Rust engine's runtime errors carried no line at all, and neither engine named the file.
+- The file is the module the failing statement came from, so an error raised inside `lib/text.moss` names that
+  file even when the call came from `main.moss`: a function remembers the file it was defined in.
+- The Rust lexer tracks columns and every statement carries one; the JavaScript parser does the same, and the
+  compiler writes a column and a file index per instruction so the machine can point at the right file in a
+  multi-module program.
+- `test/positions.test.js` runs the same three failing programs on both engines and compares the position they
+  report, including an error inside an imported module and one raised through two calls.
+- Not in this merge, and written down in `rust/LIMITS.md`: a compile-time message from the checker, the compiler
+  or the module loader still says `at line N` with no file and no column. The self-hosted checker in
+  `selfhost/checker.moss` produces those same strings, so the two have to change together.
+
 **Modules on the Rust engine**
 
 - The Rust engine loads modules by the same rules as the reference now: a file's `module name;` decides what
