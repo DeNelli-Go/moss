@@ -49,7 +49,7 @@ test("both engines say where a runtime error happened, with a file, a line and a
   const js = jsError(entry);
   const rs = rustError(entry);
   assert.match(js, /index 10 is outside a list of 3 at .*main\.moss:2:\d+$/);
-  assert.match(rs, /^moss-rs: .*main\.moss:2:\d+: index 10 is outside a list of 3$/);
+  assert.match(rs, /^moss-rs: index 10 is outside a list of 3 at .*main\.moss:2:\d+$/);
   assert.deepEqual(position(js), position(rs));
   assert.equal(position(js).line, 2);
 });
@@ -62,7 +62,7 @@ test("a runtime error inside a module names the module's own file", { skip: buil
   const js = jsError(entry);
   const rs = rustError(entry);
   assert.match(js, /at .*lib\/bad\.moss:2:\d+$/);
-  assert.match(rs, /^moss-rs: .*lib\/bad\.moss:2:\d+: /);
+  assert.match(rs, /^moss-rs: .* at .*lib\/bad\.moss:2:\d+$/);
   assert.deepEqual(position(js), position(rs));
   assert.equal(position(js).file, "bad.moss");
   assert.equal(position(js).line, 2);
@@ -73,6 +73,6 @@ test("a runtime error keeps its position through a function call", { skip: built
   const js = jsError(entry);
   const rs = rustError(entry);
   assert.match(js, /main\.moss:2:\d+$/);
-  assert.match(rs, /main\.moss:2:\d+: /);
+  assert.match(rs, /main\.moss:2:\d+$/);
   assert.deepEqual(position(js), position(rs));
 });

@@ -41,6 +41,15 @@ fn at(source, index) {
   return slice(source, index, index + 1);
 }
 
+let current_file = "";
+
+fn place(line, column) {
+  if (current_file == "") {
+    return str(line) + ":" + str(column);
+  }
+  return current_file + ":" + str(line) + ":" + str(column);
+}
+
 fn token(kind, value, line, column) {
   return { type: kind, value: value, line: line, column: column };
 }
@@ -137,11 +146,11 @@ export fn tokenize(source) {
           break;
         }
         if (next == "\n") {
-          return err("unterminated string at " + str(start_line) + ":" + str(start_column));
+          return err("unterminated string at " + place(start_line, start_column));
         }
         if (next == "\\") {
           if (index == length) {
-            return err("unknown escape \\undefined at " + str(line) + ":" + str(column));
+            return err("unknown escape \\undefined at " + place(line, column));
           }
           let escape = at(source, index);
           index = index + 1;
@@ -151,7 +160,7 @@ export fn tokenize(source) {
             column = 1;
           }
           if (!has(table, escape)) {
-            return err("unknown escape \\" + escape + " at " + str(line) + ":" + str(column - 1));
+            return err("unknown escape \\" + escape + " at " + place(line, column - 1));
           }
           text = text + table[escape];
           continue;
@@ -159,7 +168,7 @@ export fn tokenize(source) {
         text = text + next;
       }
       if (!closed) {
-        return err("unterminated string at " + str(start_line) + ":" + str(start_column));
+        return err("unterminated string at " + place(start_line, start_column));
       }
       push(tokens, token("string", text, start_line, start_column));
       continue;
@@ -177,8 +186,13 @@ export fn tokenize(source) {
       push(tokens, token("operator", c, start_line, start_column));
       continue;
     }
-    return err("unexpected character " + quoted(c) + " at " + str(start_line) + ":" + str(start_column));
+    return err("unexpected character " + quoted(c) + " at " + place(start_line, start_column));
   }
   push(tokens, token("eof", nil, line, column));
   return ok(tokens);
+}
+
+export fn tokenize_in(source, file) {
+  current_file = file;
+  return tokenize(source);
 }

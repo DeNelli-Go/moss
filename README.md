@@ -243,10 +243,17 @@ moss-rs: /work/app/main.moss:2:9: index 10 is outside a list of 3
 ```
 
 The file is the module the failing statement was written in, so an error raised inside `lib/text.moss` names
-that file and not the one that imported it. The lexers and parsers already gave `line:column`. A compile-time
-message from the checker, the compiler or the module loader still says `at line N` without the file or the
-column, because the self-hosted checker in `selfhost/checker.moss` produces those same strings and has to
-change in lockstep; `rust/LIMITS.md` says so.
+that file and not the one that imported it. Compile-time messages read the same way, from the lexer through
+the checker, the compiler and the module loader:
+
+```
+moss: argument 1 of f wants number and is given string at lib/text.moss:4:7
+```
+
+The self-hosted checker in `selfhost/` produces those same strings, and the tests compare the two, so an error
+a program reports is the error `moss check` reports. Two gaps remain, both in `rust/LIMITS.md`: the Rust
+checker points at the statement rather than the expression, and the bytecode path carries the line but not the
+column or the file.
 
 ## Errors as values
 

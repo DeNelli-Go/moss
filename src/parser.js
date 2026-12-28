@@ -1,11 +1,14 @@
 import { tokenize } from "./lexer.js";
+import { place } from "./checker.js";
 
 export class ParseError extends Error {
-  constructor(message, token) {
-    super(`${message} at ${token.line}:${token.column}`);
+  constructor(message, token, file = "") {
+    super(place(message, token.line, token.column, file));
     this.name = "ParseError";
+    this.reason = message;
     this.line = token.line;
     this.column = token.column;
+    this.file = file;
   }
 }
 
@@ -20,6 +23,7 @@ const BINARY_PRECEDENCE = new Map([
 
 class Parser {
   constructor(tokens) {
+    this.file = "";
     this.tokens = tokens;
     this.index = 0;
   }
@@ -43,7 +47,7 @@ class Parser {
 
   expect(type, value, message) {
     const token = this.check(type, value);
-    if (!token) throw new ParseError(message || `expected ${value || type}`, this.peek());
+    if (!token) throw new ParseError(message || `expected ${value || type}`, this.peek(), this.file);
     return token;
   }
 
@@ -64,7 +68,7 @@ class Parser {
       const token = this.tokens[this.index - 1];
       const declaration = this.statement();
       if (declaration.type !== "Let" && declaration.type !== "Function") {
-        throw new ParseError("only let and fn can be exported", token);
+        throw new ParseError("only let and fn can be exported", token, this.file);
       }
       return { type: "Export", declaration, line: token.line, column: token.column };
     }
@@ -233,7 +237,7 @@ class Parser {
     if (target.type === "Name") return { type: "Assign", name: target.name, value, line: equals.line, column: equals.column };
     if (target.type === "Index") return { type: "IndexAssign", object: target.object, index: target.index, value, line: equals.line, column: equals.column };
     if (target.type === "Member") return { type: "MemberAssign", object: target.object, name: target.name, value, line: equals.line, column: equals.column };
-    throw new ParseError("cannot assign to this expression", equals);
+    throw new ParseError("cannot assign to this expression", equals, this.file);
   }
 
   binary(minPrecedence) {
@@ -349,7 +353,7 @@ class Parser {
             this.index += 1;
             key = keyToken.value;
           } else {
-            throw new ParseError("expected a map key", keyToken);
+            throw new ParseError("expected a map key", keyToken, this.file);
           }
           this.expect("operator", ":");
           entries.push({ key, value: this.expression() });
@@ -358,10 +362,12 @@ class Parser {
       this.expect("operator", "}", "expected } to close the map");
       return { type: "Map", entries, line: token.line, column: token.column };
     }
-    throw new ParseError(`unexpected ${token.type} ${JSON.stringify(token.value)}`, token);
+    throw new ParseError(`unexpected ${token.type} ${JSON.stringify(token.value)}`, token, this.file);
   }
 }
 
-export function parse(source) {
-  return new Parser(tokenize(source)).program();
+export function parse(source, file = "") {
+  const parser = new Parser(tokenize(source));
+  parser.file = file;
+  return parser.program();
 }

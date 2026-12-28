@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { parse } from "./parser.js";
 import { resolvePackageImport } from "./packages.js";
 import { ModuleError, checkMemberAccess } from "./member.js";
+import { stampFile } from "./checker.js";
 
 export { ModuleError, checkMemberAccess };
 
@@ -36,9 +37,9 @@ export function loadModules(entryPath, options = {}) {
 
   const root = projectRoot(entryPath);
 
-  const load = (path, from = null, line = 0) => {
+  const load = (path, from = null, line = 0, column = 0) => {
     const absolute = path.startsWith("pkg:") ? resolvePackageImport(path, root) : resolve(path);
-    if (visiting.has(absolute)) throw new ModuleError(`circular import of ${absolute}`, line);
+    if (visiting.has(absolute)) throw new ModuleError(`circular import of ${absolute}`, line, column, from || "");
     const existing = [...modules.values()].find((module) => module.path === absolute);
     if (existing) return existing;
     visiting.add(absolute);
@@ -46,15 +47,20 @@ export function loadModules(entryPath, options = {}) {
     try {
       source = read(absolute);
     } catch (error) {
-      throw new ModuleError(`cannot read ${from ? `${from} ` : ""}${path}: ${error.message}`, line);
+      throw new ModuleError(`cannot read ${from ? `${from} ` : ""}${path}: ${error.message}`, line, column, from || "");
     }
-    const program = parse(source);
+    let program;
+    try {
+      program = parse(source);
+    } catch (error) {
+      throw stampFile(error, absolute);
+    }
     const name = declaredName(absolute, program);
-    if (modules.has(name)) throw new ModuleError(`two modules are both called ${name}`, line);
+    if (modules.has(name)) throw new ModuleError(`two modules are both called ${name}`, line, column, from || "");
     const module = { name, path: absolute, body: [], exports: new Map(), imports: [] };
     modules.set(name, module);
 
-    const inline = (file, line) => {
+    const inline = (file, line, column = 0, from = "") => {
       const target = resolve(file);
       const already = usedFiles.has(target);
       if (already) return;
@@ -63,21 +69,27 @@ export function loadModules(entryPath, options = {}) {
       try {
         text = read(target);
       } catch (error) {
-        throw new ModuleError(`cannot read ${file}: ${error.message}`, line);
+        throw new ModuleError(`cannot read ${file}: ${error.message}`, line, column, from);
       }
-      absorb(parse(text), dirname(target), target);
+      let parsed;
+      try {
+        parsed = parse(text);
+      } catch (error) {
+        throw stampFile(error, target);
+      }
+      absorb(parsed, dirname(target), target);
     };
 
     const absorb = (unit, directory, fromPath) => {
       for (const statement of unit.body) {
         if (statement.type === "Module") continue;
         if (statement.type === "Use") {
-          inline(resolve(directory, statement.path), statement.line);
+          inline(resolve(directory, statement.path), statement.line, statement.column, fromPath);
           continue;
         }
         if (statement.type === "Import") {
           const specifier = statement.path.startsWith("pkg:") ? statement.path : resolve(directory, statement.path);
-          const dependency = load(specifier, fromPath, statement.line);
+          const dependency = load(specifier, fromPath, statement.line, statement.column);
           module.imports.push({ alias: statement.alias || dependency.name, module: dependency });
           continue;
         }

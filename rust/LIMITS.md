@@ -44,10 +44,12 @@ here is measured against the reference engine in `src/`, not against an ideal.
 
 ## Error positions
 
-- A runtime error names the file, the line and the column, including inside an imported module.
-- A compile-time message from the checker, the parser or the module loader still says `at line N` with no file
-  and no column, and the bytecode path (`moss-rs --bytecode`) has the line but neither the column nor the file.
-  The reference has the same compile-time gap: `selfhost/checker.moss` produces those strings too.
+- A runtime error and a compile-time error both name the file, the line and the column, including inside an
+  imported module.
+- The Rust tree keeps positions on statements, not on expressions, so a checker mistake points at the
+  statement it is in where the reference points at the expression. The line matches; the column can differ.
+- The bytecode path (`moss-rs --bytecode`) still has the line but neither the column nor the file, because the
+  bytecode carries no file name.
 
 ## The checker
 

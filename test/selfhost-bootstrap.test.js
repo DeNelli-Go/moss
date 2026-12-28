@@ -80,7 +80,7 @@ test("a program compiled by the compiler built by itself runs to the same output
 test("the compiler built by itself refuses what the reference refuses, in the same words", () => {
   const stage0 = compileModules(loadModules(compiler));
   const stage1 = runCompiler(stage0, compiler).bytecode;
-  for (const file of ["test/fixtures/checker/argument_type.moss", "test/fixtures/lexer/bad-character.moss"]) {
+  for (const file of ["test/fixtures/checker/argument_type.moss", "test/fixtures/lexer/bad-character.moss"].map((name) => resolve(name))) {
     const mine = runCompiler(JSON.parse(JSON.stringify(stage1)), file);
     assert.deepEqual({ error: mine.error }, reference(file), file);
   }
