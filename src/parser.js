@@ -58,7 +58,7 @@ class Parser {
       const token = this.tokens[this.index - 1];
       const name = this.expect("name", undefined, "expected a module name");
       this.expect("operator", ";");
-      return { type: "Module", name: name.value, line: token.line };
+      return { type: "Module", name: name.value, line: token.line, column: token.column };
     }
     if (this.check("keyword", "export")) {
       const token = this.tokens[this.index - 1];
@@ -66,7 +66,7 @@ class Parser {
       if (declaration.type !== "Let" && declaration.type !== "Function") {
         throw new ParseError("only let and fn can be exported", token);
       }
-      return { type: "Export", declaration, line: token.line };
+      return { type: "Export", declaration, line: token.line, column: token.column };
     }
     if (this.check("keyword", "import")) {
       const token = this.tokens[this.index - 1];
@@ -76,7 +76,7 @@ class Parser {
         alias = this.expect("name", undefined, "expected a name after as").value;
       }
       this.expect("operator", ";");
-      return { type: "Import", path: target.value, alias, line: token.line };
+      return { type: "Import", path: target.value, alias, line: token.line, column: token.column };
     }
     if (this.check("keyword", "let")) return this.letStatement();
     if (this.check("keyword", "fn")) return this.fnStatement();
@@ -87,24 +87,24 @@ class Parser {
     if (this.check("keyword", "break")) {
       const token = this.tokens[this.index - 1];
       this.expect("operator", ";");
-      return { type: "Break", line: token.line };
+      return { type: "Break", line: token.line, column: token.column };
     }
     if (this.check("keyword", "continue")) {
       const token = this.tokens[this.index - 1];
       this.expect("operator", ";");
-      return { type: "Continue", line: token.line };
+      return { type: "Continue", line: token.line, column: token.column };
     }
     if (this.check("keyword", "use")) {
       const token = this.tokens[this.index - 1];
       const target = this.expect("string", undefined, "expected a file path in quotes after use");
       this.expect("operator", ";");
-      return { type: "Use", path: target.value, line: token.line };
+      return { type: "Use", path: target.value, line: token.line, column: token.column };
     }
     if (this.check("keyword", "print")) {
       const token = this.tokens[this.index - 1];
       const value = this.expression();
       this.expect("operator", ";");
-      return { type: "Print", value, line: token.line };
+      return { type: "Print", value, line: token.line, column: token.column };
     }
     if (this.at("operator", "{")) return this.block();
     return this.expressionStatement();
@@ -115,7 +115,7 @@ class Parser {
     const body = [];
     while (!this.at("operator", "}") && !this.at("eof")) body.push(this.statement());
     this.expect("operator", "}", "expected } to close the block");
-    return { type: "Block", body, line: start.line };
+    return { type: "Block", body, line: start.line, column: start.column };
   }
 
   letStatement() {
@@ -126,7 +126,7 @@ class Parser {
     let value = null;
     if (this.check("operator", "=")) value = this.expression();
     this.expect("operator", ";");
-    return { type: "Let", name: name.value, annotation, value, line: start.line };
+    return { type: "Let", name: name.value, annotation, value, line: start.line, column: start.column };
   }
 
   typeExpression() {
@@ -148,9 +148,9 @@ class Parser {
       }
       this.expect("operator", ")");
       this.expect("operator", "->", "expected -> and a return type");
-      return { type: "Type", name: "fn", args: params, returns: this.typeExpression(), line: token.line };
+      return { type: "Type", name: "fn", args: params, returns: this.typeExpression(), line: token.line, column: token.column };
     }
-    return { type: "Type", name, args, line: token.line };
+    return { type: "Type", name, args, line: token.line, column: token.column };
   }
 
   fnStatement() {
@@ -171,7 +171,7 @@ class Parser {
     let returns = null;
     if (this.check("operator", "->")) returns = this.typeExpression();
     const body = this.block();
-    return { type: "Function", name: name.value, params, annotations, returns, body, line: start.line };
+    return { type: "Function", name: name.value, params, annotations, returns, body, line: start.line, column: start.column };
   }
 
   ifStatement() {
@@ -182,7 +182,7 @@ class Parser {
     const consequent = this.statement();
     let alternate = null;
     if (this.check("keyword", "else")) alternate = this.statement();
-    return { type: "If", test, consequent, alternate, line: start.line };
+    return { type: "If", test, consequent, alternate, line: start.line, column: start.column };
   }
 
   whileStatement() {
@@ -191,7 +191,7 @@ class Parser {
     const test = this.expression();
     this.expect("operator", ")");
     const body = this.statement();
-    return { type: "While", test, body, line: start.line };
+    return { type: "While", test, body, line: start.line, column: start.column };
   }
 
   forStatement() {
@@ -204,7 +204,7 @@ class Parser {
     if (this.check("operator", "..")) end = this.expression();
     this.expect("operator", ")");
     const body = this.statement();
-    return { type: "For", name: name.value, iterable, end, body, line: start.line };
+    return { type: "For", name: name.value, iterable, end, body, line: start.line, column: start.column };
   }
 
   returnStatement() {
@@ -212,7 +212,7 @@ class Parser {
     let value = null;
     if (!this.at("operator", ";")) value = this.expression();
     this.expect("operator", ";");
-    return { type: "Return", value, line: start.line };
+    return { type: "Return", value, line: start.line, column: start.column };
   }
 
   expressionStatement() {
@@ -230,9 +230,9 @@ class Parser {
     const equals = this.check("operator", "=");
     if (!equals) return target;
     const value = this.assignment();
-    if (target.type === "Name") return { type: "Assign", name: target.name, value, line: equals.line };
-    if (target.type === "Index") return { type: "IndexAssign", object: target.object, index: target.index, value, line: equals.line };
-    if (target.type === "Member") return { type: "MemberAssign", object: target.object, name: target.name, value, line: equals.line };
+    if (target.type === "Name") return { type: "Assign", name: target.name, value, line: equals.line, column: equals.column };
+    if (target.type === "Index") return { type: "IndexAssign", object: target.object, index: target.index, value, line: equals.line, column: equals.column };
+    if (target.type === "Member") return { type: "MemberAssign", object: target.object, name: target.name, value, line: equals.line, column: equals.column };
     throw new ParseError("cannot assign to this expression", equals);
   }
 
@@ -244,7 +244,7 @@ class Parser {
       if (precedence === undefined || precedence < minPrecedence) break;
       this.index += 1;
       const right = this.binary(precedence + 1);
-      left = { type: "Binary", operator: token.value, left, right, line: token.line };
+      left = { type: "Binary", operator: token.value, left, right, line: token.line, column: token.column };
     }
     return left;
   }
@@ -253,7 +253,7 @@ class Parser {
     if (this.at("operator", "-") || this.at("operator", "!") || this.at("keyword", "not")) {
       const token = this.tokens[this.index];
       this.index += 1;
-      return { type: "Unary", operator: token.value, operand: this.unary(), line: token.line };
+      return { type: "Unary", operator: token.value, operand: this.unary(), line: token.line, column: token.column };
     }
     return this.postfix();
   }
@@ -269,22 +269,22 @@ class Parser {
           } while (this.check("operator", ","));
         }
         this.expect("operator", ")", "expected ) after the arguments");
-        expression = { type: "Call", callee: expression, args, line: expression.line };
+        expression = { type: "Call", callee: expression, args, line: expression.line, column: expression.column };
         continue;
       }
       if (this.check("operator", "[")) {
         const index = this.expression();
         this.expect("operator", "]");
-        expression = { type: "Index", object: expression, index, line: expression.line };
+        expression = { type: "Index", object: expression, index, line: expression.line, column: expression.column };
         continue;
       }
       if (this.check("operator", ".")) {
         const name = this.expect("name", undefined, "expected a field name");
-        expression = { type: "Member", object: expression, name: name.value, line: expression.line };
+        expression = { type: "Member", object: expression, name: name.value, line: expression.line, column: expression.column };
         continue;
       }
       if (this.check("operator", "?")) {
-        expression = { type: "Try", value: expression, line: expression.line };
+        expression = { type: "Try", value: expression, line: expression.line, column: expression.column };
         continue;
       }
       return expression;
@@ -295,16 +295,16 @@ class Parser {
     const token = this.peek();
     if (token.type === "number" || token.type === "string") {
       this.index += 1;
-      return { type: "Literal", value: token.value, line: token.line };
+      return { type: "Literal", value: token.value, line: token.line, column: token.column };
     }
     if (token.type === "keyword" && ["true", "false", "nil"].includes(token.value)) {
       this.index += 1;
       const value = token.value === "nil" ? null : token.value === "true";
-      return { type: "Literal", value, line: token.line };
+      return { type: "Literal", value, line: token.line, column: token.column };
     }
     if (token.type === "name") {
       this.index += 1;
-      return { type: "Name", name: token.value, line: token.line };
+      return { type: "Name", name: token.value, line: token.line, column: token.column };
     }
     if (token.type === "keyword" && token.value === "fn") {
       this.index += 1;
@@ -322,7 +322,7 @@ class Parser {
       let returns = null;
       if (this.check("operator", "->")) returns = this.typeExpression();
       const body = this.block();
-      return { type: "Lambda", params, annotations, returns, body, line: token.line };
+      return { type: "Lambda", params, annotations, returns, body, line: token.line, column: token.column };
     }
     if (this.check("operator", "(")) {
       const expression = this.expression();
@@ -337,7 +337,7 @@ class Parser {
         } while (this.check("operator", ","));
       }
       this.expect("operator", "]", "expected ] to close the list");
-      return { type: "List", items, line: token.line };
+      return { type: "List", items, line: token.line, column: token.column };
     }
     if (this.check("operator", "{")) {
       const entries = [];
@@ -356,7 +356,7 @@ class Parser {
         } while (this.check("operator", ","));
       }
       this.expect("operator", "}", "expected } to close the map");
-      return { type: "Map", entries, line: token.line };
+      return { type: "Map", entries, line: token.line, column: token.column };
     }
     throw new ParseError(`unexpected ${token.type} ${JSON.stringify(token.value)}`, token);
   }

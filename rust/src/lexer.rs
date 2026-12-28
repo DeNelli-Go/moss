@@ -12,6 +12,7 @@ pub enum Token {
 pub struct TokenAt {
     pub token: Token,
     pub line: usize,
+    pub column: usize,
 }
 
 const KEYWORDS: [&str; 22] = [
@@ -24,11 +25,13 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
     let mut tokens = Vec::new();
     let mut index = 0;
     let mut line = 1;
+    let mut line_start = 0;
     while index < chars.len() {
         let character = chars[index];
         if character == '\n' {
             line += 1;
             index += 1;
+            line_start = index;
             continue;
         }
         if character.is_whitespace() {
@@ -47,6 +50,7 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
             }
             continue;
         }
+        let column = index - line_start + 1;
         if character.is_ascii_digit() {
             let start = index;
             while index < chars.len() && chars[index].is_ascii_digit() {
@@ -60,7 +64,7 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
             }
             let text: String = chars[start..index].iter().collect();
             let value = text.parse::<f64>().map_err(|_| format!("bad number {text} at line {line}"))?;
-            tokens.push(TokenAt { token: Token::Number(value), line });
+            tokens.push(TokenAt { token: Token::Number(value), line, column });
             continue;
         }
         if character == '"' {
@@ -87,7 +91,7 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
                 return Err(format!("unterminated text at line {line}"));
             }
             index += 1;
-            tokens.push(TokenAt { token: Token::Text(text), line });
+            tokens.push(TokenAt { token: Token::Text(text), line, column });
             continue;
         }
         if character.is_alphabetic() || character == '_' {
@@ -101,22 +105,22 @@ pub fn tokenize(source: &str) -> Result<Vec<TokenAt>, String> {
             } else {
                 Token::Name(word)
             };
-            tokens.push(TokenAt { token, line });
+            tokens.push(TokenAt { token, line, column });
             continue;
         }
         let two: String = chars[index..(index + 2).min(chars.len())].iter().collect();
         if ["==", "!=", "<=", ">=", "&&", "||", "..", "->"].contains(&two.as_str()) {
-            tokens.push(TokenAt { token: Token::Operator(two), line });
+            tokens.push(TokenAt { token: Token::Operator(two), line, column });
             index += 2;
             continue;
         }
         if "+-*/%(){}[],:;<>!=.?".contains(character) {
-            tokens.push(TokenAt { token: Token::Operator(character.to_string()), line });
+            tokens.push(TokenAt { token: Token::Operator(character.to_string()), line, column });
             index += 1;
             continue;
         }
         return Err(format!("unexpected character {character} at line {line}"));
     }
-    tokens.push(TokenAt { token: Token::End, line });
+    tokens.push(TokenAt { token: Token::End, line, column: index - line_start + 1 });
     Ok(tokens)
 }

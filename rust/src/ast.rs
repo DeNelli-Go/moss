@@ -3,6 +3,7 @@ use crate::types::Type;
 #[derive(Debug, Clone)]
 pub struct Located {
     pub line: usize,
+    pub column: usize,
     pub kind: Stmt,
 }
 

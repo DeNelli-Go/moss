@@ -42,6 +42,13 @@ here is measured against the reference engine in `src/`, not against an ideal.
   repeated sentence, 164 against 166 for twenty kilobytes of it. A pathological input that overflows the
   fifteen-bit limit loses compression rather than correctness.
 
+## Error positions
+
+- A runtime error names the file, the line and the column, including inside an imported module.
+- A compile-time message from the checker, the parser or the module loader still says `at line N` with no file
+  and no column, and the bytecode path (`moss-rs --bytecode`) has the line but neither the column nor the file.
+  The reference has the same compile-time gap: `selfhost/checker.moss` produces those strings too.
+
 ## The checker
 
 - The Rust checker refuses the same programs the reference refuses, with the same reasons, but not yet with

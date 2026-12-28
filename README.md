@@ -233,6 +233,21 @@ instead of a crash.
 `use` needs a file system, so it works from the command line and not in the playground; the playground
 says so plainly instead of failing quietly.
 
+## Where an error happened
+
+A runtime error says which file, line and column it happened on, on both engines:
+
+```
+moss: index 10 is outside a list of 3 at /work/app/main.moss:2:9
+moss-rs: /work/app/main.moss:2:9: index 10 is outside a list of 3
+```
+
+The file is the module the failing statement was written in, so an error raised inside `lib/text.moss` names
+that file and not the one that imported it. The lexers and parsers already gave `line:column`. A compile-time
+message from the checker, the compiler or the module loader still says `at line N` without the file or the
+column, because the self-hosted checker in `selfhost/checker.moss` produces those same strings and has to
+change in lockstep; `rust/LIMITS.md` says so.
+
 ## Errors as values
 
 A failure is a value, not a jump. `ok(value)` and `err("message")` build a result; `?` hands the error
