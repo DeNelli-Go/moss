@@ -8,7 +8,7 @@ thread_local! {
 
 pub fn run_source(source: &str) -> Result<String, String> {
     let tokens = lexer::tokenize(source)?;
-    let mut parser = parser::Parser::new(tokens);
+    let mut parser = parser::Parser::new(tokens, "");
     let program = parser.program()?;
     let ids = parser.ids_used();
     let mut machine = vm::Machine::new(std::path::PathBuf::from("."));

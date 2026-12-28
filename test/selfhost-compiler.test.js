@@ -173,7 +173,7 @@ test("a package import is refused with a reason, and a module that exports nothi
 
     const wanted = join(dir, "wanted.moss");
     const [refused] = compiled([wanted]);
-    assert.equal(refused.error, "cannot load a package import yet: pkg:thing at line 2");
+    assert.equal(refused.error, `cannot load a package import yet: pkg:thing at ${wanted}:2:1`);
     assert.equal(refused.bytecode, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -184,7 +184,7 @@ test("a program the checker refuses never reaches code generation", () => {
   const dir = moduleCase("checker", { "bad.moss": 'let x: number = "text";\nprint x;\n' });
   try {
     const [report] = compiled([join(dir, "bad.moss")]);
-    assert.equal(report.error, "let x wants number and is given string at line 1");
+    assert.equal(report.error, `let x wants number and is given string at ${join(dir, "bad.moss")}:1:1`);
     assert.equal(report.bytecode, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -196,7 +196,7 @@ test("a syntax error comes back from the parser with the reference message", () 
   const dir = moduleCase("syntax", { "broken.moss": source });
   try {
     const [report] = compiled([join(dir, "broken.moss")]);
-    assert.throws(() => parse(source), (error) => error.message === report.error);
+    assert.throws(() => parse(source, join(dir, "broken.moss")), (error) => error.message === report.error);
     assert.equal(report.bytecode, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });

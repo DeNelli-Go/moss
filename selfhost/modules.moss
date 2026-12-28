@@ -1,11 +1,14 @@
 module modules;
 import "./parser.moss" as parser;
 
-fn at_line(line) {
+fn at_place(file, line, column) {
   if (line == nil or line == 0) {
     return "";
   }
-  return " at line " + str(line);
+  if (file == nil or file == "") {
+    return " at " + str(line) + ":" + str(column);
+  }
+  return " at " + file + ":" + str(line) + ":" + str(column);
 }
 
 fn split_path(path) {
@@ -113,14 +116,14 @@ fn absorb(graph, owner, unit, directory, from_path) -> result<any> {
       continue;
     }
     if (statement.type == "Use") {
-      inline_file(graph, owner, resolve_path(directory, statement.path), statement.line)?;
+      inline_file(graph, owner, resolve_path(directory, statement.path), statement.line, statement.column, from_path)?;
       continue;
     }
     if (statement.type == "Import") {
       if (starts_with(statement.path, "pkg:")) {
-        return err("cannot load a package import yet: " + statement.path + at_line(statement.line));
+        return err("cannot load a package import yet: " + statement.path + at_place(from_path, statement.line, statement.column));
       }
-      let dependency = load_file(graph, resolve_path(directory, statement.path), from_path, statement.line)?;
+      let dependency = load_file(graph, resolve_path(directory, statement.path), from_path, statement.line, statement.column)?;
       let alias = statement.alias;
       if (alias == nil) {
         alias = dependency.name;
@@ -141,37 +144,37 @@ fn absorb(graph, owner, unit, directory, from_path) -> result<any> {
   return ok(nil);
 }
 
-fn read_source(path, line) -> result<string> {
+fn read_source(path, line, column, from) -> result<string> {
   let source = read_file(path);
   if (is_err(source)) {
-    return err("cannot read " + path + ": " + error_of(source) + at_line(line));
+    return err("cannot read " + path + ": " + error_of(source) + at_place(from, line, column));
   }
   return source;
 }
 
-fn inline_file(graph, owner, path, line) -> result<any> {
+fn inline_file(graph, owner, path, line, column, from) -> result<any> {
   let target = normalize_path(path);
   if (has(graph.used, target)) {
     return ok(nil);
   }
   graph.used[target] = true;
-  let tree = parser.parse(read_source(target, line)?)?;
+  let tree = parser.parse_in(read_source(target, line, column, from)?, target)?;
   return absorb(graph, owner, tree, dirname(target), target);
 }
 
-fn load_file(graph, path, from, line) -> result<any> {
+fn load_file(graph, path, from, line, column) -> result<any> {
   let absolute = normalize_path(path);
   if (graph.visiting[absolute] == true) {
-    return err("circular import of " + absolute + at_line(line));
+    return err("circular import of " + absolute + at_place(from, line, column));
   }
   if (has(graph.by_path, absolute)) {
     return ok(graph.by_path[absolute]);
   }
   graph.visiting[absolute] = true;
-  let tree = parser.parse(read_source(absolute, line)?)?;
+  let tree = parser.parse_in(read_source(absolute, line, column, from)?, absolute)?;
   let name = declared_name(absolute, tree);
   if (has(graph.by_name, name)) {
-    return err("two modules are both called " + name + at_line(line));
+    return err("two modules are both called " + name + at_place(from, line, column));
   }
   let owner = { name: name, path: absolute, body: [], exports: {}, imports: [] };
   graph.by_name[name] = owner;
@@ -185,7 +188,7 @@ fn load_file(graph, path, from, line) -> result<any> {
 
 export fn load(entry) -> result<any> {
   let graph = new_graph();
-  let owner = load_file(graph, entry, nil, 0)?;
+  let owner = load_file(graph, entry, nil, 0, 0)?;
   return ok({ entry: owner, order: graph.order, modules: graph.by_name });
 }
 
@@ -200,14 +203,14 @@ export fn check_imports(graph) -> result<any> {
   return ok(nil);
 }
 
-fn walk_members(node, aliases) -> result<any> {
+fn walk_members(node, aliases, file) -> result<any> {
   if (node == nil) {
     return ok(nil);
   }
   let kind = type(node);
   if (kind == "list") {
     for (item in node) {
-      walk_members(item, aliases)?;
+      walk_members(item, aliases, file)?;
     }
     return ok(nil);
   }
@@ -219,7 +222,7 @@ fn walk_members(node, aliases) -> result<any> {
     if (has(aliases, owner)) {
       let target = aliases[owner];
       if (!has(target.exports, node.name)) {
-        return err(target.name + " has no export called " + node.name + at_line(node.line));
+        return err(target.name + " has no export called " + node.name + at_place(file, node.line, node.column));
       }
     }
   }
@@ -227,7 +230,7 @@ fn walk_members(node, aliases) -> result<any> {
     if (key == "type" or key == "line") {
       continue;
     }
-    walk_members(node[key], aliases)?;
+    walk_members(node[key], aliases, file)?;
   }
   return ok(nil);
 }
@@ -242,7 +245,7 @@ export fn check_member_access(graph) -> result<any> {
       aliases[imported.alias] = imported.target;
     }
     for (statement in owner.body) {
-      walk_members(statement, aliases)?;
+      walk_members(statement, aliases, owner.path)?;
     }
   }
   return ok(nil);

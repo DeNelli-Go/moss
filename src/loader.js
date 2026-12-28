@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parse } from "./parser.js";
+import { stampFile } from "./checker.js";
 
 export class LoadError extends Error {
   constructor(message, line) {
@@ -24,7 +25,12 @@ export function loadProgram(entry, options = {}) {
     } catch (error) {
       throw new LoadError(`cannot read ${path}: ${error.message}`, line);
     }
-    const program = parse(source);
+    let program;
+    try {
+      program = parse(source);
+    } catch (error) {
+      throw stampFile(error, absolute);
+    }
     const body = [];
     for (const statement of program.body) {
       if (statement.type === "Use") {
@@ -43,7 +49,12 @@ export function loadProgram(entry, options = {}) {
   } catch (error) {
     throw new LoadError(`cannot read ${entry}: ${error.message}`, 0);
   }
-  const program = parse(source);
+  let program;
+  try {
+    program = parse(source);
+  } catch (error) {
+    throw stampFile(error, absolute);
+  }
   const body = [];
   for (const statement of program.body) {
     if (statement.type === "Use") {

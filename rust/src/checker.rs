@@ -6,9 +6,19 @@ pub struct Checker {
     scopes: Vec<HashMap<String, Type>>,
     returns: Vec<Option<Type>>,
     line: usize,
+    column: usize,
+    file: String,
 }
 
 type CResult<T> = Result<T, String>;
+
+fn has_position(error: &str) -> bool {
+    let Some(last) = error.split_whitespace().last() else {
+        return false;
+    };
+    let parts: Vec<&str> = last.rsplitn(3, ':').collect();
+    parts.len() >= 2 && parts[0].parse::<usize>().is_ok() && parts[1].parse::<usize>().is_ok()
+}
 
 impl Checker {
     pub fn new() -> Self {
@@ -16,7 +26,12 @@ impl Checker {
         for (name, kind) in builtin_types() {
             globals.insert(name.to_string(), kind);
         }
-        Checker { scopes: vec![globals], returns: Vec::new(), line: 0 }
+        Checker { scopes: vec![globals], returns: Vec::new(), line: 0, column: 0, file: String::new() }
+    }
+
+    pub fn in_file(mut self, file: &str) -> Self {
+        self.file = file.to_string();
+        self
     }
 
     pub fn check(&mut self, program: &[Located]) -> CResult<()> {
@@ -61,12 +76,17 @@ impl Checker {
 
     fn statement(&mut self, located: &Located) -> CResult<()> {
         self.line = located.line;
-        let line = located.line;
+        self.column = located.column;
+        let place = if self.file.is_empty() {
+            format!("{}:{}", located.line, located.column)
+        } else {
+            format!("{}:{}:{}", self.file, located.line, located.column)
+        };
         self.kind(&located.kind).map_err(|error| {
-            if error.contains(" at line ") {
+            if error.contains(" at line ") || has_position(&error) {
                 error
             } else {
-                format!("{error} at line {line}")
+                format!("{error} at {place}")
             }
         })
     }

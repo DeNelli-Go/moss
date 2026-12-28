@@ -1,12 +1,28 @@
 import { ANY, compatible, describe, inner, isFunction, isList, isMap, isResult, join, signature, typeFromNode } from "./types.js";
 
 export class CheckError extends Error {
-  constructor(message, line) {
-    super(`${message} at line ${line}`);
+  constructor(message, line, column = 0, file = "") {
+    super(place(message, line, column, file));
     this.name = "CheckError";
+    this.reason = message;
     this.line = line;
+    this.column = column;
+    this.file = file;
   }
 }
+
+export const place = (reason, line, column, file = "") => {
+  if (!line) return reason;
+  if (!column && !file) return `${reason} at line ${line}`;
+  return `${reason} at ${file ? `${file}:` : ""}${line}${column ? `:${column}` : ""}`;
+};
+
+export const stampFile = (error, file) => {
+  if (!error || !file || error.file || !error.line) return error;
+  error.file = file;
+  error.message = place(error.reason || error.message, error.line, error.column || 0, file);
+  return error;
+};
 
 const BUILTIN_TYPES = new Map([
   ["len", "fn(any) -> number"], ["str", "fn(any) -> string"], ["num", "fn(any) -> number"],
@@ -85,7 +101,8 @@ class Scope {
 }
 
 class Checker {
-  constructor() {
+  constructor(file = "") {
+    this.file = file;
     this.warnings = [];
     this.functionStack = [];
     this.globals = new Scope();
@@ -116,25 +133,27 @@ class Checker {
     this.scope = this.scope.parent;
   }
 
-  checkBinding(declared, node, valueNode, valueType, line, what) {
+  checkBinding(declared, node, valueNode, valueType, place, what) {
     if (valueNode && isList(declared) && valueNode.type === "List") {
       valueNode.items.forEach((item, index) => {
-        this.expectType(inner(declared), this.expression(item), item.line || line, `item ${index + 1} of ${what}`);
+        this.expectType(inner(declared), this.expression(item), item.line ? item : place, `item ${index + 1} of ${what}`);
       });
       return;
     }
     if (valueNode && isMap(declared) && valueNode.type === "Map") {
       valueNode.entries.forEach((entry) => {
-        this.expectType(inner(declared), this.expression(entry.value), line, `${what}.${entry.key}`);
+        this.expectType(inner(declared), this.expression(entry.value), entry.value || place, `${what}.${entry.key}`);
       });
       return;
     }
-    this.expectType(declared, valueType, line, what);
+    this.expectType(declared, valueType, place, what);
   }
 
-  expectType(wanted, given, line, what) {
+  expectType(wanted, given, place, what) {
     if (!compatible(wanted, given)) {
-      throw new CheckError(`${what} wants ${describe(wanted)} and is given ${describe(given)}`, line);
+      const line = typeof place === "number" ? place : place.line;
+      const column = typeof place === "number" ? 0 : place.column || 0;
+      throw new CheckError(`${what} wants ${describe(wanted)} and is given ${describe(given)}`, line, column, this.file);
     }
   }
 
@@ -143,7 +162,7 @@ class Checker {
       case "Let": {
         const valueType = node.value ? this.expression(node.value) : "nil";
         const declared = node.annotation ? typeFromNode(node.annotation) : valueType;
-        if (node.annotation) this.checkBinding(declared, node, node.value, valueType, node.line, `let ${node.name}`);
+        if (node.annotation) this.checkBinding(declared, node, node.value, valueType, node, `let ${node.name}`);
         this.scope.declare(node.name, { kind: "let", type: declared });
         return;
       }
@@ -186,10 +205,10 @@ class Checker {
         return;
       }
       case "Return": {
-        if (this.functionStack.length === 0) throw new CheckError("return outside a function", node.line);
+        if (this.functionStack.length === 0) throw new CheckError("return outside a function", node.line, node.column, this.file);
         const frame = this.functionStack[this.functionStack.length - 1];
         const given = node.value ? this.expression(node.value) : "nil";
-        if (frame.returns !== ANY) this.expectType(frame.returns, given, node.line, "this function's return");
+        if (frame.returns !== ANY) this.expectType(frame.returns, given, node, "this function's return");
         frame.seen.push(given);
         return;
       }
@@ -197,16 +216,16 @@ class Checker {
       case "Continue":
         return;
       case "Use":
-        throw new CheckError(`use "${node.path}" was not resolved: the playground has no files to read`, node.line);
+        throw new CheckError(`use "${node.path}" was not resolved: the playground has no files to read`, node.line, node.column, this.file);
       default:
-        throw new CheckError(`cannot check ${node.type}`, node.line || 0);
+        throw new CheckError(`cannot check ${node.type}`, node.line || 0, node.column || 0, this.file);
     }
   }
 
   function(node, name) {
     const hasReturn = JSON.stringify(node.body).includes('"Return"');
     if (!hasReturn && node.returns && typeFromNode(node.returns) !== "nil") {
-      throw new CheckError(`fn ${name} says it returns ${describe(typeFromNode(node.returns))} but never returns`, node.line);
+      throw new CheckError(`fn ${name} says it returns ${describe(typeFromNode(node.returns))} but never returns`, node.line, node.column, this.file);
     }
     if (!hasReturn) this.warnings.push(`fn ${name} never returns a value, so it gives back nil`);
     const frame = { returns: node.returns ? typeFromNode(node.returns) : ANY, seen: [] };
@@ -232,14 +251,14 @@ class Checker {
         return typeof node.value === "boolean" ? "boolean" : typeof node.value === "number" ? "number" : "string";
       case "Name": {
         const entry = this.scope.lookup(node.name);
-        if (!entry) throw new CheckError(`undefined name ${node.name}`, node.line);
+        if (!entry) throw new CheckError(`undefined name ${node.name}`, node.line, node.column, this.file);
         return entry.type || ANY;
       }
       case "Assign": {
         const entry = this.scope.lookup(node.name);
-        if (!entry) throw new CheckError(`cannot assign to undefined name ${node.name}`, node.line);
+        if (!entry) throw new CheckError(`cannot assign to undefined name ${node.name}`, node.line, node.column, this.file);
         const valueType = this.expression(node.value);
-        if (entry.type && entry.type !== ANY) this.expectType(entry.type, valueType, node.line, node.name);
+        if (entry.type && entry.type !== ANY) this.expectType(entry.type, valueType, node, node.name);
         return valueType;
       }
       case "Binary":
@@ -247,7 +266,7 @@ class Checker {
       case "Unary": {
         const operand = this.expression(node.operand);
         if (node.operator === "-") {
-          this.expectType("number", operand, node.line, "negation");
+          this.expectType("number", operand, node, "negation");
           return "number";
         }
         return "boolean";
@@ -274,8 +293,8 @@ class Checker {
         const object = this.expression(node.object);
         this.expression(node.index);
         const value = this.expression(node.value);
-        if (isList(object)) this.expectType(inner(object), value, node.line, "a list item");
-        if (isMap(object)) this.expectType(inner(object), value, node.line, "a map value");
+        if (isList(object)) this.expectType(inner(object), value, node, "a list item");
+        if (isMap(object)) this.expectType(inner(object), value, node, "a map value");
         return value;
       }
       case "Member": {
@@ -285,18 +304,18 @@ class Checker {
       case "MemberAssign": {
         const object = this.expression(node.object);
         const value = this.expression(node.value);
-        if (isMap(object)) this.expectType(inner(object), value, node.line, `.${node.name}`);
+        if (isMap(object)) this.expectType(inner(object), value, node, `.${node.name}`);
         return value;
       }
       case "Try": {
         const valueType = this.expression(node.value);
         const frame = this.functionStack[this.functionStack.length - 1];
-        if (!frame) throw new CheckError("? can only be used inside a function", node.line);
+        if (!frame) throw new CheckError("? can only be used inside a function", node.line, node.column, this.file);
         if (frame.returns !== ANY && !isResult(frame.returns)) {
-          throw new CheckError(`? needs a function that returns a result, and this one returns ${describe(frame.returns)}`, node.line);
+          throw new CheckError(`? needs a function that returns a result, and this one returns ${describe(frame.returns)}`, node.line, node.column, this.file);
         }
         if (valueType !== ANY && !isResult(valueType)) {
-          throw new CheckError(`? needs a result and is given ${describe(valueType)}`, node.line);
+          throw new CheckError(`? needs a result and is given ${describe(valueType)}`, node.line, node.column, this.file);
         }
         return inner(valueType);
       }
@@ -307,7 +326,7 @@ class Checker {
         return this.signatureOf(node);
       }
       default:
-        throw new CheckError(`cannot check expression ${node.type}`, node.line || 0);
+        throw new CheckError(`cannot check expression ${node.type}`, node.line || 0, node.column || 0, this.file);
     }
   }
 
@@ -319,7 +338,7 @@ class Checker {
     if (operator === "==" || operator === "!=") return "boolean";
     if (["<", "<=", ">", ">="].includes(operator)) {
       if (left !== ANY && right !== ANY && left !== right) {
-        throw new CheckError(`cannot compare ${describe(left)} and ${describe(right)}`, node.line);
+        throw new CheckError(`cannot compare ${describe(left)} and ${describe(right)}`, node.line, node.column, this.file);
       }
       return "boolean";
     }
@@ -328,11 +347,11 @@ class Checker {
       if (left === "number" && right === "number") return "number";
       if (left === "string" || right === "string") return "string";
       if (isList(left) && isList(right)) return `list<${join(inner(left), inner(right))}>`;
-      throw new CheckError(`cannot add ${describe(left)} and ${describe(right)}`, node.line);
+      throw new CheckError(`cannot add ${describe(left)} and ${describe(right)}`, node.line, node.column, this.file);
     }
     if (["-", "*", "/", "%"].includes(operator)) {
-      if (left !== ANY && left !== "number") throw new CheckError(`${operator} needs numbers and is given ${describe(left)}`, node.line);
-      if (right !== ANY && right !== "number") throw new CheckError(`${operator} needs numbers and is given ${describe(right)}`, node.line);
+      if (left !== ANY && left !== "number") throw new CheckError(`${operator} needs numbers and is given ${describe(left)}`, node.line, node.column, this.file);
+      if (right !== ANY && right !== "number") throw new CheckError(`${operator} needs numbers and is given ${describe(right)}`, node.line, node.column, this.file);
       return "number";
     }
     return ANY;
@@ -346,10 +365,10 @@ class Checker {
       if (entry && entry.type && isFunction(entry.type)) {
         const shape = signature(entry.type);
         if (shape.params.length !== args.length) {
-          throw new CheckError(`${node.callee.name} takes ${shape.params.length} argument(s) and is given ${args.length}`, node.line);
+          throw new CheckError(`${node.callee.name} takes ${shape.params.length} argument(s) and is given ${args.length}`, node.line, node.column, this.file);
         }
         shape.params.forEach((wanted, index) => {
-          this.expectType(wanted, args[index], node.line, `argument ${index + 1} of ${node.callee.name}`);
+          this.expectType(wanted, args[index], node, `argument ${index + 1} of ${node.callee.name}`);
         });
         return refineBuiltin(node.callee.name, args, shape.returns);
       }
@@ -357,7 +376,7 @@ class Checker {
     if (isFunction(callee)) {
       const shape = signature(callee);
       if (shape.params.length === args.length) {
-        shape.params.forEach((wanted, index) => this.expectType(wanted, args[index], node.line, `argument ${index + 1}`));
+        shape.params.forEach((wanted, index) => this.expectType(wanted, args[index], node, `argument ${index + 1}`));
         return shape.returns;
       }
     }
@@ -371,6 +390,6 @@ function refineBuiltin(name, args, fallback) {
   return fallback;
 }
 
-export function check(program) {
-  return new Checker().check(program);
+export function check(program, options = {}) {
+  return new Checker(options.file || "").check(program);
 }

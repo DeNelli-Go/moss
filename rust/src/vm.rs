@@ -339,37 +339,38 @@ impl Machine {
     }
 
     fn declared_name(&mut self, path: &Path) -> Result<String, String> {
+        let file = path.display().to_string();
         if let Some(name) = self.module_paths.get(path) {
             return Ok(name.clone());
         }
         let source = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let tokens = lexer::tokenize(&source)?;
-        let mut parser = Parser::new(tokens);
+        let mut parser = Parser::new(tokens, &file);
         let program = parser.program()?;
         let name = self.module_name(path, &program);
         self.module_paths.insert(path.to_path_buf(), name.clone());
         Ok(name)
     }
 
-    fn load_module(&mut self, path: &str, line: usize) -> Result<Value, String> {
+    fn load_module(&mut self, path: &str, line: usize, column: usize) -> Result<Value, String> {
         let resolved = self.resolve(path);
         if let Some(module) = self.modules.get(&resolved) {
             return Ok(module.clone());
         }
         if self.loading.iter().any(|loading| loading == &resolved) {
-            return Err(format!("circular import of {} at line {line}", resolved.display()));
+            return Err(format!("circular import of {} at {}:{line}:{column}", resolved.display(), self.current_file));
         }
         let source = std::fs::read_to_string(&resolved)
             .map_err(|error| format!("cannot read {}: {error} at line {line}", resolved.display()))?;
         let tokens = lexer::tokenize(&source)?;
-        let mut parser = Parser::new(tokens);
+        let mut parser = Parser::new(tokens, &resolved.display().to_string());
         let mut program = parser.program()?;
         let ids = parser.ids_used();
         let name = self.module_name(&resolved, &program);
         if let Some(other) = self.module_names.get(&name) {
             if other != &resolved {
-                return Err(format!("two modules are both called {name} at line {line}"));
+                return Err(format!("two modules are both called {name} at {}:{line}:{column}", self.current_file));
             }
         }
         self.module_names.insert(name.clone(), resolved.clone());
@@ -391,7 +392,7 @@ impl Machine {
 
     fn run_module(&mut self, resolved: &Path, name: &str, program: &mut [Located], ids: usize) -> Result<Value, String> {
         self.prepare(program)?;
-        checker::Checker::new().check(program)?;
+        checker::Checker::new().in_file(name).check(program)?;
         let mut resolver = Resolver::new(ids);
         resolver.program(program);
         let outer = std::mem::replace(&mut self.table, Rc::new(resolver.table));
@@ -453,7 +454,7 @@ impl Machine {
     pub fn run(&mut self, program: &[Located], ids: usize) -> Result<(), String> {
         let mut program = program.to_vec();
         self.prepare(&mut program)?;
-        checker::Checker::new().check(&program)?;
+        checker::Checker::new().in_file(&self.current_file.clone()).check(&program)?;
         let mut resolver = Resolver::new(ids);
         resolver.program(&program);
         self.table = Rc::new(resolver.table);
@@ -473,7 +474,7 @@ impl Machine {
         let mut imported: Vec<(String, String, Vec<String>)> = Vec::new();
         for statement in program.iter() {
             if let Stmt::Import { path, alias, .. } = &statement.kind {
-                let module = self.load_module(path, statement.line)?;
+                let module = self.load_module(path, statement.line, statement.column)?;
                 let keys = match &module {
                     Value::Map(map) => map.borrow().keys(),
                     _ => Vec::new(),
@@ -482,7 +483,7 @@ impl Machine {
                 imported.push((alias.clone().unwrap_or_default(), name, keys));
             }
         }
-        check_member_access(program, &imported)
+        check_member_access(program, &imported, &self.current_file)
     }
 
     fn execute_block(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<(), String> {
@@ -502,8 +503,11 @@ impl Machine {
         if error.starts_with('\u{1}') || has_position(&error) {
             return error;
         }
-        let file = if self.current_file.is_empty() { "?".to_string() } else { self.current_file.clone() };
-        format!("{file}:{line}:{column}: {error}")
+        if self.current_file.is_empty() {
+            format!("{error} at {line}:{column}")
+        } else {
+            format!("{error} at {}:{line}:{column}", self.current_file)
+        }
     }
 
     fn execute(&mut self, statement: &Stmt, scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
@@ -612,7 +616,7 @@ impl Machine {
                 Ok(Flow::Normal)
             }
             Stmt::Import { path, alias, id } => {
-                let module = self.load_module(path, 0)?;
+                let module = self.load_module(path, 0, 0)?;
                 let bound = alias.clone().unwrap_or_else(|| self.module_paths.get(&self.resolve(path)).cloned().unwrap_or_default());
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {bound}"))?;
                 Env::define(&scope, index, module);
@@ -632,7 +636,7 @@ impl Machine {
                 let source = std::fs::read_to_string(&resolved)
                     .map_err(|error| format!("cannot read {}: {error}", resolved.display()))?;
                 let tokens = lexer::tokenize(&source)?;
-                let mut parser = Parser::new(tokens);
+                let mut parser = Parser::new(tokens, &resolved.display().to_string());
                 let program = parser.program()?;
                 self.run_in(&program, scope)
             }
@@ -1246,60 +1250,60 @@ fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
-fn check_member_access(program: &[Located], imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+fn check_member_access(program: &[Located], imported: &[(String, String, Vec<String>)], file: &str) -> Result<(), String> {
     if imported.is_empty() {
         return Ok(());
     }
     for statement in program {
-        check_statement(&statement.kind, statement.line, imported)?;
+        check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
     }
     Ok(())
 }
 
-fn check_statement(statement: &Stmt, line: usize, imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+fn check_statement(statement: &Stmt, line: usize, column: usize, imported: &[(String, String, Vec<String>)], file: &str) -> Result<(), String> {
     match statement {
-        Stmt::Print(expression) | Stmt::Expression(expression) => check_expression(expression, line, imported),
+        Stmt::Print(expression) | Stmt::Expression(expression) => check_expression(expression, line, column, imported, file),
         Stmt::Let { value, .. } | Stmt::ExportLet { value, .. } => match value {
-            Some(expression) => check_expression(expression, line, imported),
+            Some(expression) => check_expression(expression, line, column, imported, file),
             None => Ok(()),
         },
         Stmt::Function { body, .. } | Stmt::ExportFunction { body, .. } => {
             for statement in body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             Ok(())
         }
         Stmt::If { condition, then_body, else_body } => {
-            check_expression(condition, line, imported)?;
+            check_expression(condition, line, column, imported, file)?;
             for statement in then_body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             for statement in else_body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             Ok(())
         }
         Stmt::While { condition, body } => {
-            check_expression(condition, line, imported)?;
+            check_expression(condition, line, column, imported, file)?;
             for statement in body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             Ok(())
         }
         Stmt::For { iterable, body, .. } => {
-            check_expression(iterable, line, imported)?;
+            check_expression(iterable, line, column, imported, file)?;
             for statement in body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             Ok(())
         }
         Stmt::Return(value) => match value {
-            Some(expression) => check_expression(expression, line, imported),
+            Some(expression) => check_expression(expression, line, column, imported, file),
             None => Ok(()),
         },
         Stmt::Block(body) => {
             for statement in body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
             Ok(())
         }
@@ -1307,12 +1311,12 @@ fn check_statement(statement: &Stmt, line: usize, imported: &[(String, String, V
     }
 }
 
-fn check_expression(expression: &Expr, line: usize, imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+fn check_expression(expression: &Expr, line: usize, column: usize, imported: &[(String, String, Vec<String>)], file: &str) -> Result<(), String> {
     if let Expr::Member { object, name } = expression {
         if let Expr::Name { name: target, .. } = object.as_ref() {
             if let Some((_, module, exports)) = imported.iter().find(|(alias, _, _)| alias == target) {
                 if !exports.iter().any(|export| export == name) {
-                    return Err(format!("{module} has no export called {name} at line {line}"));
+                    return Err(format!("{module} has no export called {name} at {file}:{line}:{column}"));
                 }
             }
         }
@@ -1320,48 +1324,48 @@ fn check_expression(expression: &Expr, line: usize, imported: &[(String, String,
     match expression {
         Expr::List(items) => {
             for item in items {
-                check_expression(item, line, imported)?;
+                check_expression(item, line, column, imported, file)?;
             }
         }
         Expr::Map(entries) => {
             for (_, item) in entries {
-                check_expression(item, line, imported)?;
+                check_expression(item, line, column, imported, file)?;
             }
         }
         Expr::Binary { left, right, .. } => {
-            check_expression(left, line, imported)?;
-            check_expression(right, line, imported)?;
+            check_expression(left, line, column, imported, file)?;
+            check_expression(right, line, column, imported, file)?;
         }
-        Expr::Unary { value, .. } => check_expression(value, line, imported)?,
+        Expr::Unary { value, .. } => check_expression(value, line, column, imported, file)?,
         Expr::Call { callee, args } => {
-            check_expression(callee, line, imported)?;
+            check_expression(callee, line, column, imported, file)?;
             for argument in args {
-                check_expression(argument, line, imported)?;
+                check_expression(argument, line, column, imported, file)?;
             }
         }
         Expr::Index { object, index } => {
-            check_expression(object, line, imported)?;
-            check_expression(index, line, imported)?;
+            check_expression(object, line, column, imported, file)?;
+            check_expression(index, line, column, imported, file)?;
         }
-        Expr::Member { object, .. } => check_expression(object, line, imported)?,
+        Expr::Member { object, .. } => check_expression(object, line, column, imported, file)?,
         Expr::IndexAssign { object, index, value } => {
-            check_expression(object, line, imported)?;
-            check_expression(index, line, imported)?;
-            check_expression(value, line, imported)?;
+            check_expression(object, line, column, imported, file)?;
+            check_expression(index, line, column, imported, file)?;
+            check_expression(value, line, column, imported, file)?;
         }
         Expr::MemberAssign { object, value, .. } => {
-            check_expression(object, line, imported)?;
-            check_expression(value, line, imported)?;
+            check_expression(object, line, column, imported, file)?;
+            check_expression(value, line, column, imported, file)?;
         }
-        Expr::Assign { value, .. } => check_expression(value, line, imported)?,
+        Expr::Assign { value, .. } => check_expression(value, line, column, imported, file)?,
         Expr::Range { from, to } => {
-            check_expression(from, line, imported)?;
-            check_expression(to, line, imported)?;
+            check_expression(from, line, column, imported, file)?;
+            check_expression(to, line, column, imported, file)?;
         }
-        Expr::Try(inner) => check_expression(inner, line, imported)?,
+        Expr::Try(inner) => check_expression(inner, line, column, imported, file)?,
         Expr::Lambda { body, .. } => {
             for statement in body {
-                check_statement(&statement.kind, statement.line, imported)?;
+                check_statement(&statement.kind, statement.line, statement.column, imported, file)?;
             }
         }
         _ => {}
@@ -1395,7 +1399,7 @@ mod module_tests {
     fn run_file(entry: &Path) -> Result<Vec<String>, String> {
         let source = fs::read_to_string(entry).map_err(|error| error.to_string())?;
         let tokens = lexer::tokenize(&source)?;
-        let mut parser = Parser::new(tokens);
+        let mut parser = Parser::new(tokens, "");
         let program = parser.program()?;
         let ids = parser.ids_used();
         let base = entry.parent().unwrap().to_path_buf();
@@ -1420,7 +1424,8 @@ mod module_tests {
         write(&directory, "lib/text.moss", "module text;\nfn shout(s) { return s; }\nexport fn title(s) { return shout(s); }");
         write(&directory, "main.moss", "import \"lib/text.moss\" as text;\nprint(text.shout(\"x\"));");
         let error = run_file(&directory.join("main.moss")).unwrap_err();
-        assert_eq!(error, "text has no export called shout at line 2");
+        assert!(error.starts_with("text has no export called shout at "), "{error}");
+        assert!(error.contains("main.moss:2:"), "{error}");
     }
 
     #[test]
@@ -1431,7 +1436,7 @@ mod module_tests {
         write(&directory, "main.moss", "import \"a.moss\" as a;\nprint(a.fb());");
         let error = run_file(&directory.join("main.moss")).unwrap_err();
         assert!(error.starts_with("circular import of "), "{error}");
-        assert!(error.ends_with("a.moss at line 1"), "{error}");
+        assert!(error.contains("b.moss:1:"), "{error}");
     }
 
     #[test]
@@ -1441,7 +1446,8 @@ mod module_tests {
         write(&directory, "two.moss", "module same;\nexport fn f2() { return 2; }");
         write(&directory, "main.moss", "import \"one.moss\" as one;\nimport \"two.moss\" as two;\nprint(one.f1() + two.f2());");
         let error = run_file(&directory.join("main.moss")).unwrap_err();
-        assert_eq!(error, "two modules are both called same at line 2");
+        assert!(error.starts_with("two modules are both called same at "), "{error}");
+        assert!(error.contains("main.moss:2:"), "{error}");
     }
 
     #[test]
@@ -1464,9 +1470,9 @@ mod module_tests {
 }
 
 fn has_position(error: &str) -> bool {
-    let Some((head, _)) = error.split_once(": ") else {
+    let Some(last) = error.split_whitespace().last() else {
         return false;
     };
-    let parts: Vec<&str> = head.rsplitn(3, ':').collect();
-    parts.len() == 3 && parts[0].parse::<usize>().is_ok() && parts[1].parse::<usize>().is_ok()
+    let parts: Vec<&str> = last.rsplitn(3, ':').collect();
+    parts.len() >= 2 && parts[0].parse::<usize>().is_ok() && parts[1].parse::<usize>().is_ok()
 }

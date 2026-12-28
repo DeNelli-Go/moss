@@ -1,8 +1,13 @@
+import { place } from "./checker.js";
+
 export class ModuleError extends Error {
-  constructor(message, line = 0) {
-    super(line ? `${message} at line ${line}` : message);
+  constructor(message, line = 0, column = 0, file = "") {
+    super(place(message, line, column, file));
     this.name = "ModuleError";
+    this.reason = message;
     this.line = line;
+    this.column = column;
+    this.file = file;
   }
 }
 
@@ -29,7 +34,7 @@ export function checkMemberAccess(graph) {
         const target = aliases.get(node.object.name);
         if (!target) return;
         if (!target.exports.has(node.name)) {
-          throw new ModuleError(`${target.name} has no export called ${node.name}`, node.line);
+          throw new ModuleError(`${target.name} has no export called ${node.name}`, node.line, node.column, module.path);
         }
       });
     }

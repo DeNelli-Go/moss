@@ -16,7 +16,7 @@ if (len(files) == 0) {
     if (is_err(tree)) {
       print json_stringify({ file: file, error: error_of(tree) });
     } else {
-      let outcome = checker.check(unwrap(tree));
+      let outcome = checker.check(unwrap(tree), file);
       if (is_err(outcome)) {
         print json_stringify({ file: file, error: error_of(outcome) });
       } else {

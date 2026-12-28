@@ -9,11 +9,13 @@ const isDigit = (char) => char >= "0" && char <= "9";
 const isAlpha = (char) => /[A-Za-z_]/.test(char);
 
 export class LexError extends Error {
-  constructor(message, line, column) {
-    super(`${message} at ${line}:${column}`);
+  constructor(message, line, column, file = "") {
+    super(file ? `${message} at ${file}:${line}:${column}` : `${message} at ${line}:${column}`);
     this.name = "LexError";
+    this.reason = message;
     this.line = line;
     this.column = column;
+    this.file = file;
   }
 }
 

@@ -90,7 +90,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut parser = parser::Parser::new(tokens);
+    let mut parser = parser::Parser::new(tokens, path);
     let program = match parser.program() {
         Ok(program) => program,
         Err(error) => {

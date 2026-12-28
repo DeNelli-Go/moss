@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**A compile-time error says where it happened too**
+
+- Every compile-time message now names the file, the line and the column, on both engines and in the
+  self-hosted checker: `argument 1 of f wants number and is given string at lib/text.moss:4:7`. The lexer,
+  the parser, the checker, the compiler and the module loader all build their message through one formatter,
+  and the file is filled in by whoever knows it, so a message stays `at line 4` only where no column exists.
+- The self-hosted side moved with it rather than after it: `selfhost/parser.moss` puts a column on every node
+  and its AST still matches the reference exactly across every source in the repo, `selfhost/checker.moss`
+  formats `file:line:column` from the file it is given, `selfhost/lexer.moss` and `selfhost/modules.moss` name
+  the file in their errors too, and `selfhost/compile.moss` and `selfhost/check.moss` pass it in.
+- The Rust engine's parser, lexer and checker report the same shape with the file: a parser now knows which
+  file it is reading, and the checker is told which module it is checking.
+- `test/positions.test.js` and the checker comparisons hold both engines to the same text; the self-hosted
+  parser comparison now includes columns instead of stripping them.
+- Still missing, and written down in `rust/LIMITS.md`: the Rust checker points at the statement a mistake is
+  in, where the reference points at the expression, because the Rust tree keeps positions on statements only;
+  and the bytecode path (`moss-rs --bytecode`) has the line but neither the column nor the file.
+
 **Where a runtime error happened**
 
 - Both engines now name the file, line and column of a runtime error: `main.moss:2:9: index 10 is outside a

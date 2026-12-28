@@ -7,7 +7,7 @@ fn any_map_type() {
   return { type: "Type", name: "map", args: [{ type: "Type", name: "any", args: [], line: 0 }], line: 0 };
 }
 
-fn check_graph(graph) {
+fn check_graph(graph, file) {
   let members = modules.check_member_access(graph);
   if (is_err(members)) {
     return error_of(members);
@@ -20,7 +20,7 @@ fn check_graph(graph) {
     for (statement in owner.body) {
       push(body, statement);
     }
-    let sound = checker.check({ type: "Program", body: body });
+    let sound = checker.check({ type: "Program", body: body }, file);
     if (is_err(sound)) {
       return error_of(sound);
     }
@@ -38,7 +38,7 @@ if (len(files) == 0) {
     if (is_err(graph)) {
       print json_stringify({ file: file, error: error_of(graph) });
     } else {
-      let failure = check_graph(unwrap(graph));
+      let failure = check_graph(unwrap(graph), file);
       if (failure != nil) {
         print json_stringify({ file: file, error: failure });
       } else {

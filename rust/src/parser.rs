@@ -7,13 +7,23 @@ pub struct Parser {
     at: usize,
     pub line: usize,
     next_id: usize,
+    file: String,
 }
 
 type PResult<T> = Result<T, String>;
 
 impl Parser {
-    pub fn new(tokens: Vec<TokenAt>) -> Self {
-        Parser { tokens, at: 0, line: 1, next_id: 0 }
+    pub fn new(tokens: Vec<TokenAt>, file: &str) -> Self {
+        Parser { tokens, at: 0, line: 1, next_id: 0, file: file.to_string() }
+    }
+
+    fn at(&self) -> String {
+        let token = &self.tokens[self.at];
+        if self.file.is_empty() {
+            format!("{}:{}", token.line, token.column)
+        } else {
+            format!("{}:{}:{}", self.file, token.line, token.column)
+        }
     }
 
     fn peek(&self) -> &Token {
@@ -49,7 +59,7 @@ impl Parser {
             self.advance();
             return Ok(());
         }
-        Err(format!("expected {text} at line {}", self.line()))
+        Err(format!("expected {text} at {}", self.at()))
     }
 
     fn parse_type(&mut self) -> PResult<Type> {
@@ -78,7 +88,7 @@ impl Parser {
             "list" => Type::List(Box::new(Type::Any)),
             "map" => Type::Map(Box::new(Type::Any)),
             "result" => Type::Result(Box::new(Type::Any)),
-            other => return Err(format!("{other} is not a type at line {}", self.line())),
+            other => return Err(format!("{other} is not a type at {}", self.at())),
         };
         if self.check_operator("<") {
             self.advance();
@@ -110,7 +120,7 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
-            other => Err(format!("expected a name and found {other:?} at line {}", self.line())),
+            other => Err(format!("expected a name and found {other:?} at {}", self.at())),
         }
     }
 
@@ -130,7 +140,7 @@ impl Parser {
         let mut statements = Vec::new();
         while !self.check_operator("}") {
             if matches!(self.peek(), Token::End) {
-                return Err(format!("a block was never closed at line {}", self.line()));
+                return Err(format!("a block was never closed at {}", self.at()));
             }
             let line = self.line();
             let column = self.column();
@@ -213,7 +223,7 @@ impl Parser {
                 self.expect_operator(";")?;
                 return Ok(Stmt::ExportLet { name, id, hint, value });
             }
-            return Err(format!("export must come before fn at line {}", self.line()));
+            return Err(format!("export must come before fn at {}", self.at()));
         }
         if self.check_keyword("module") {
             self.advance();
@@ -285,7 +295,7 @@ impl Parser {
             let name = self.take_name()?;
             let id = self.fresh_id();
             if !self.check_keyword("in") {
-                return Err(format!("a for loop needs 'in' at line {}", self.line()));
+                return Err(format!("a for loop needs 'in' at {}", self.at()));
             }
             self.advance();
             let iterable = self.expression()?;
@@ -337,7 +347,7 @@ impl Parser {
                 Expr::Name { name, id } => Ok(Expr::Assign { name, id, value: Box::new(value) }),
                 Expr::Index { object, index } => Ok(Expr::IndexAssign { object, index, value: Box::new(value) }),
                 Expr::Member { object, name } => Ok(Expr::MemberAssign { object, name, value: Box::new(value) }),
-                _ => Err(format!("cannot assign to that at line {}", self.line())),
+                _ => Err(format!("cannot assign to that at {}", self.at())),
             };
         }
         Ok(left)
@@ -550,7 +560,7 @@ impl Parser {
                 self.expect_operator("}")?;
                 Ok(Expr::Map(entries))
             }
-            other => Err(format!("unexpected {other:?} at line {}", self.line())),
+            other => Err(format!("unexpected {other:?} at {}", self.at())),
         }
     }
 }

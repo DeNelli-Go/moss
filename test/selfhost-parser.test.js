@@ -35,17 +35,6 @@ function withSources(inputs, run) {
   }
 }
 
-const withoutColumns = (node) => {
-  if (Array.isArray(node)) return node.map(withoutColumns);
-  if (!node || typeof node !== "object") return node;
-  const copy = {};
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "column") continue;
-    copy[key] = withoutColumns(value);
-  }
-  return copy;
-};
-
 const roots = ["examples", "lib", "selfhost", "bench/moss"];
 for (const folder of roots) {
   test(`the moss parser matches the reference AST for ${folder}`, () => {
@@ -55,7 +44,7 @@ for (const folder of roots) {
     assert.deepEqual(reports.map(({ file }) => file), files);
     for (const { file, ast, error } of reports) {
       assert.equal(error, undefined, file);
-      assert.deepEqual(ast, withoutColumns(parse(readFileSync(file, "utf8"))), file);
+      assert.deepEqual(ast, parse(readFileSync(file, "utf8")), file);
     }
   });
 }
@@ -71,7 +60,7 @@ test("grouping, postfix chains, right-associative assignment and function types 
   ];
   withSources(inputs, (reports) => {
     assert.equal(reports.length, inputs.length);
-    reports.forEach(({ ast }, i) => assert.deepEqual(ast, withoutColumns(parse(inputs[i]))));
+    reports.forEach(({ ast }, i) => assert.deepEqual(ast, parse(inputs[i])));
   });
 });
 

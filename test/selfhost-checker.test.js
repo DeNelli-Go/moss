@@ -38,9 +38,9 @@ const normalize = (program) => {
   return { type: "Program", body };
 };
 
-const reference = (source) => {
+const reference = (source, file = "") => {
   try {
-    const { warnings } = check(normalize(parse(source)));
+    const { warnings } = check(normalize(parse(source)), { file });
     return { warnings };
   } catch (error) {
     return { error: error.message };
@@ -64,7 +64,7 @@ test("the moss checker matches the reference checker across every source in the 
   const found = reports(files);
   assert.deepEqual(found.map(({ file }) => file), files);
   for (const report of found) {
-    assert.deepEqual(outcomeOf(report), reference(readFileSync(report.file, "utf8")), report.file);
+    assert.deepEqual(outcomeOf(report), reference(readFileSync(report.file, "utf8"), report.file), report.file);
   }
 });
 
@@ -129,7 +129,7 @@ test("the moss checker agrees with the reference on inference, results and every
     const found = reports(files);
     assert.equal(found.length, crafted.length);
     found.forEach((report, index) => {
-      assert.deepEqual(outcomeOf(report), reference(crafted[index]), crafted[index]);
+      assert.deepEqual(outcomeOf(report), reference(crafted[index], files[index]), crafted[index]);
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -163,13 +163,13 @@ test("an import is a map of any, exactly as the module loader binds it", () => {
 
 test("the checker fixtures report the same messages as the reference", () => {
   const expected = {
-    "argument_type.moss": "argument 1 of f wants number and is given string at line 4",
-    "arity.moss": "f takes 0 argument(s) and is given 1 at line 4",
-    "let_type.moss": "let x wants number and is given string at line 1",
-    "list_items.moss": "item 2 of let xs wants number and is given string at line 1",
-    "return_type.moss": "this function's return wants number and is given string at line 2",
-    "try_outside.moss": "? needs a function that returns a result, and this one returns number at line 2",
-    "undefined_name.moss": "undefined name nope at line 1",
+    "argument_type.moss": "argument 1 of f wants number and is given string at test/fixtures/checker/argument_type.moss:4:7",
+    "arity.moss": "f takes 0 argument(s) and is given 1 at test/fixtures/checker/arity.moss:4:7",
+    "let_type.moss": "let x wants number and is given string at test/fixtures/checker/let_type.moss:1:1",
+    "list_items.moss": "item 2 of let xs wants number and is given string at test/fixtures/checker/list_items.moss:1:28",
+    "return_type.moss": "this function's return wants number and is given string at test/fixtures/checker/return_type.moss:2:3",
+    "try_outside.moss": "? needs a function that returns a result, and this one returns number at test/fixtures/checker/try_outside.moss:2:11",
+    "undefined_name.moss": "undefined name nope at test/fixtures/checker/undefined_name.moss:1:7",
   };
   const files = Object.keys(expected).map((name) => join("test/fixtures/checker", name));
   const found = reports(files);

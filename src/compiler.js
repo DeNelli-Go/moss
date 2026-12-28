@@ -1,14 +1,17 @@
 import { parse } from "./parser.js";
-import { check, CheckError } from "./checker.js";
+import { check, CheckError, place, stampFile } from "./checker.js";
 import { checkMemberAccess } from "./member.js";
 
 export { CheckError };
 
 export class CompileError extends Error {
-  constructor(message, line) {
-    super(`${message} at line ${line}`);
+  constructor(message, line, column = 0, file = "") {
+    super(place(message, line, column, file));
     this.name = "CompileError";
+    this.reason = message;
     this.line = line;
+    this.column = column;
+    this.file = file;
   }
 }
 
@@ -150,14 +153,14 @@ class Compiler {
       }
       case "Break": {
         const loop = this.loops[this.loops.length - 1];
-        if (!loop) throw new CompileError("break outside a loop", node.line);
+        if (!loop) throw new CompileError("break outside a loop", node.line, node.column);
         this.unwind(node.line);
         loop.exits.push(this.emit("JUMP", null, node.line, node.column));
         return;
       }
       case "Continue": {
         const loop = this.loops[this.loops.length - 1];
-        if (!loop) throw new CompileError("continue outside a loop", node.line);
+        if (!loop) throw new CompileError("continue outside a loop", node.line, node.column);
         this.unwind(node.line);
         loop.continues.push(this.emit("JUMP", null, node.line, node.column));
         return;
@@ -167,7 +170,7 @@ class Compiler {
         this.emit("POP", null, node.line, node.column);
         return;
       default:
-        throw new CompileError(`cannot compile ${node.type}`, node.line || 0);
+        throw new CompileError(`cannot compile ${node.type}`, node.line || 0, node.column || 0);
     }
   }
 
@@ -354,7 +357,7 @@ class Compiler {
         return;
       }
       default:
-        throw new CompileError(`cannot compile expression ${node.type}`, node.line || 0);
+        throw new CompileError(`cannot compile expression ${node.type}`, node.line || 0, node.column || 0);
     }
   }
 }
@@ -370,7 +373,7 @@ export function compileModules(graph) {
       value: { type: "Map", entries: [], line: 0 },
       line: 0,
     }));
-    const { warnings } = check({ type: "Program", body: [...body, ...module.body] });
+    const { warnings } = check({ type: "Program", body: [...body, ...module.body] }, { file: module.path });
     moduleWarnings.push(...warnings);
   }
   const compiler = new Compiler();
