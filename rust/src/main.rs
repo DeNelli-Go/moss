@@ -102,12 +102,8 @@ fn main() -> ExitCode {
         .parent()
         .map(|parent| parent.to_path_buf())
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let mut checker = checker::Checker::new();
-    if let Err(error) = checker.check(&program) {
-        eprintln!("moss-rs: {error}");
-        return ExitCode::FAILURE;
-    }
     let mut machine = vm::Machine::new(base);
+    machine.set_entry(path);
     match machine.run(&program, parser.ids_used()) {
         Ok(()) => {
             for line in machine.output {

@@ -190,6 +190,23 @@ impl Parser {
             return Ok(Stmt::Function { name, id, params, returns, body });
         }
         if exported {
+            if self.check_keyword("let") {
+                self.advance();
+                let name = self.take_name()?;
+                let id = self.fresh_id();
+                let mut hint = None;
+                if self.check_operator(":") {
+                    self.advance();
+                    hint = Some(self.parse_type()?);
+                }
+                let mut value = None;
+                if self.check_operator("=") {
+                    self.advance();
+                    value = Some(self.expression()?);
+                }
+                self.expect_operator(";")?;
+                return Ok(Stmt::ExportLet { name, id, hint, value });
+            }
             return Err(format!("export must come before fn at line {}", self.line()));
         }
         if self.check_keyword("module") {
@@ -204,11 +221,12 @@ impl Parser {
                 Token::Text(text) => text,
                 other => return Err(format!("import needs a path, found {other:?}")),
             };
-            if !self.check_keyword("as") {
-                return Err(format!("import needs 'as' at line {}", self.line()));
-            }
-            self.advance();
-            let alias = self.take_name()?;
+            let alias = if self.check_keyword("as") {
+                self.advance();
+                Some(self.take_name()?)
+            } else {
+                None
+            };
             let id = self.fresh_id();
             self.expect_operator(";")?;
             return Ok(Stmt::Import { path, alias, id });

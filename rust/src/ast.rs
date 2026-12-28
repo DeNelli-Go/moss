@@ -41,8 +41,9 @@ pub enum Stmt {
     Break,
     Continue,
     Block(Vec<Located>),
-    Import { path: String, alias: String, id: usize },
+    Import { path: String, alias: Option<String>, id: usize },
     Use { path: String },
     Module { name: String },
     ExportFunction { name: String, id: usize, params: Vec<(String, Option<Type>, usize)>, returns: Option<Type>, body: Vec<Located> },
+    ExportLet { name: String, id: usize, hint: Option<Type>, value: Option<Expr> },
 }

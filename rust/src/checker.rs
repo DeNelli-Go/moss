@@ -73,7 +73,7 @@ impl Checker {
 
     fn kind(&mut self, statement: &Stmt) -> CResult<()> {
         match statement {
-            Stmt::Let { name, hint, value, .. } => {
+            Stmt::Let { name, hint, value, .. } | Stmt::ExportLet { name, hint, value, .. } => {
                 if let (Some(Type::List(inner)), Some(Expr::List(items))) = (hint, value) {
                     for (index, item) in items.iter().enumerate() {
                         let kind = self.expression(item)?;
@@ -143,7 +143,9 @@ impl Checker {
             Stmt::Block(statements) => self.block(statements, true),
             Stmt::Module { .. } => Ok(()),
             Stmt::Import { alias, .. } => {
-                self.declare(alias, Type::Map(Box::new(Type::Any)));
+                if let Some(alias) = alias {
+                    self.declare(alias, Type::Map(Box::new(Type::Any)));
+                }
                 Ok(())
             }
             Stmt::Use { .. } => Ok(()),

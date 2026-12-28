@@ -1,4 +1,4 @@
-use crate::{checker, lexer, parser, vm};
+use crate::{lexer, parser, vm};
 use std::cell::RefCell;
 use std::os::raw::c_char;
 
@@ -11,8 +11,6 @@ pub fn run_source(source: &str) -> Result<String, String> {
     let mut parser = parser::Parser::new(tokens);
     let program = parser.program()?;
     let ids = parser.ids_used();
-    let mut checker = checker::Checker::new();
-    checker.check(&program)?;
     let mut machine = vm::Machine::new(std::path::PathBuf::from("."));
     machine.run(&program, ids)?;
     Ok(machine.output.join("\n"))

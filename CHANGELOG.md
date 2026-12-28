@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**Modules on the Rust engine**
+
+- The Rust engine loads modules by the same rules as the reference now: a file's `module name;` decides what
+  an `import "path";` without `as` binds to, `export let` parses and exports its value, two modules with one
+  name are refused, a circular import names the file it came back to, and reaching for a name a module does
+  not export is refused before the module runs, with the line it happened on.
+- A module the Rust engine imports is checked by the Rust checker before it runs, so a type error inside a
+  library is reported as a type error rather than surfacing later as a runtime failure.
+- `test/rust-modules.test.js` runs seven multi-file projects on both engines and compares stdout and the
+  error text; the Rust engine has six tests of its own for the same cases in `rust/src/vm.rs`.
+- Still missing, and written down in `rust/LIMITS.md`: `pkg:` imports resolved through `moss_modules/`, and
+  type checking across a module boundary.
+
 **Licence**
 
 - moss is MIT now, every file, in `LICENSE`, `package.json`, `rust/Cargo.toml`, the README and the

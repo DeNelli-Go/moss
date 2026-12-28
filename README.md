@@ -155,6 +155,11 @@ print(lists.unique([1, 1, 2]));
 - Importing the same module twice shares one copy, so its state is shared.
 - Circular imports and two modules with the same name are refused with a message that says which.
 
+Both engines load modules by these rules. `test/rust-modules.test.js` runs the same multi-file projects on
+the JavaScript machine and the Rust engine and compares what they print and what they refuse, including the
+error text. The two things still missing are in `rust/LIMITS.md`: a `pkg:` import, and a type check across a
+module boundary.
+
 `use "file.moss";` still works as textual inclusion for tiny helpers, but modules are the way to write a
 library.
 

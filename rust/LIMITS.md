@@ -16,6 +16,14 @@ here is measured against the reference engine in `src/`, not against an ideal.
 
   This is the one gap that surprises people, because the source path looks like it should work.
 
+## Modules
+
+- `import "pkg:owner/repo/lib/thing"` is not resolved here: the Rust engine reads modules by path. The
+  reference resolves `pkg:` imports through `moss_modules/` after `moss get`.
+- An import is a `map<any>` in both engines, so a typed function that comes from another module is not
+  checked at the call site. A wrong argument type inside the module is still caught when the module is
+  checked.
+
 ## The server
 
 - One port per program. A second `serve()` call is refused with a clear error rather than served.

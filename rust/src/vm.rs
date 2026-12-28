@@ -1,5 +1,6 @@
 use crate::ast::{Expr, Located, Stmt};
 use crate::resolver::{Resolver, Slot};
+use crate::checker;
 use crate::lexer;
 use crate::parser::Parser;
 use std::cell::RefCell;
@@ -206,6 +207,9 @@ pub struct Machine {
     globals: Rc<RefCell<Env>>,
     base: PathBuf,
     modules: HashMap<PathBuf, Value>,
+    module_names: HashMap<String, PathBuf>,
+    module_paths: HashMap<PathBuf, String>,
+    loading: Vec<PathBuf>,
     table: Rc<Vec<Option<Slot>>>,
     tracked: Vec<Tracked>,
     ids: HashMap<usize, usize>,
@@ -223,6 +227,9 @@ impl Machine {
             globals: Env::new(None),
             base,
             modules: HashMap::new(),
+            module_names: HashMap::new(),
+            module_paths: HashMap::new(),
+            loading: Vec::new(),
             table: Rc::new(Vec::new()),
             tracked: Vec::new(),
             ids: HashMap::new(),
@@ -317,26 +324,76 @@ impl Machine {
         std::fs::canonicalize(&joined).unwrap_or(joined)
     }
 
-    fn load_module(&mut self, path: &str) -> Result<Value, String> {
+    fn module_name(&self, path: &Path, program: &[Located]) -> String {
+        for statement in program {
+            if let Stmt::Module { name } = &statement.kind {
+                return name.clone();
+            }
+        }
+        path.file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_else(|| "module".to_string())
+    }
+
+    fn declared_name(&mut self, path: &Path) -> Result<String, String> {
+        if let Some(name) = self.module_paths.get(path) {
+            return Ok(name.clone());
+        }
+        let source = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let tokens = lexer::tokenize(&source)?;
+        let mut parser = Parser::new(tokens);
+        let program = parser.program()?;
+        let name = self.module_name(path, &program);
+        self.module_paths.insert(path.to_path_buf(), name.clone());
+        Ok(name)
+    }
+
+    fn load_module(&mut self, path: &str, line: usize) -> Result<Value, String> {
         let resolved = self.resolve(path);
         if let Some(module) = self.modules.get(&resolved) {
             return Ok(module.clone());
         }
+        if self.loading.iter().any(|loading| loading == &resolved) {
+            return Err(format!("circular import of {} at line {line}", resolved.display()));
+        }
         let source = std::fs::read_to_string(&resolved)
-            .map_err(|error| format!("cannot read {}: {error}", resolved.display()))?;
+            .map_err(|error| format!("cannot read {}: {error} at line {line}", resolved.display()))?;
         let tokens = lexer::tokenize(&source)?;
         let mut parser = Parser::new(tokens);
-        let program = parser.program()?;
-        let mut resolver = Resolver::new(parser.ids_used());
-        resolver.program(&program);
-        let outer = std::mem::replace(&mut self.table, Rc::new(resolver.table));
+        let mut program = parser.program()?;
+        let ids = parser.ids_used();
+        let name = self.module_name(&resolved, &program);
+        if let Some(other) = self.module_names.get(&name) {
+            if other != &resolved {
+                return Err(format!("two modules are both called {name} at line {line}"));
+            }
+        }
+        self.module_names.insert(name.clone(), resolved.clone());
+        self.module_paths.insert(resolved.clone(), name.clone());
         let directory = resolved.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
         let parent_base = std::mem::replace(&mut self.base, directory);
+        self.loading.push(resolved.clone());
+        let loaded = self.run_module(&resolved, &name, &mut program, ids);
+        self.loading.pop();
+        self.base = parent_base;
+        if loaded.is_err() {
+            self.module_names.remove(&name);
+            self.module_paths.remove(&resolved);
+        }
+        loaded
+    }
+
+    fn run_module(&mut self, resolved: &Path, name: &str, program: &mut [Located], ids: usize) -> Result<Value, String> {
+        self.prepare(program)?;
+        checker::Checker::new().check(program)?;
+        let mut resolver = Resolver::new(ids);
+        resolver.program(program);
+        let outer = std::mem::replace(&mut self.table, Rc::new(resolver.table));
         let scope = Env::new(None);
         let exports = Rc::new(RefCell::new(MapValue::new()));
-        self.modules.insert(resolved.clone(), Value::Map(exports.clone()));
-        let loaded = (|| -> Result<(), String> {
-            for statement in &program {
+        let running = (|| -> Result<(), String> {
+            for statement in program.iter() {
                 match &statement.kind {
                     Stmt::ExportFunction { name, id, params, body, .. } => {
                         let function = Function {
@@ -352,6 +409,16 @@ impl Machine {
                         }
                         exports.borrow_mut().set(name.clone(), value);
                     }
+                    Stmt::ExportLet { name, id, value, .. } => {
+                        let value = match value {
+                            Some(expression) => self.evaluate(expression, scope.clone())?,
+                            None => Value::Nil,
+                        };
+                        if let Some(slot) = self.slot_of(*id) {
+                            Env::define(&scope, slot.index, value.clone());
+                        }
+                        exports.borrow_mut().set(name.clone(), value);
+                    }
                     _ => {
                         self.execute(&statement.kind, scope.clone())?;
                     }
@@ -360,22 +427,55 @@ impl Machine {
             Ok(())
         })();
         self.table = outer;
-        self.base = parent_base;
-        if let Err(error) = loaded {
-            self.modules.remove(&resolved);
-            return Err(error);
-        }
+        running?;
         let module = Value::Map(exports);
-        self.modules.insert(resolved, module.clone());
+        self.modules.insert(resolved.to_path_buf(), module.clone());
+        let _ = name;
         Ok(module)
     }
 
+    pub fn set_entry(&mut self, path: &str) {
+        let resolved = self.resolve(path);
+        self.loading.push(resolved.clone());
+        if let Ok(name) = self.declared_name(&resolved) {
+            self.module_names.insert(name.clone(), resolved.clone());
+            self.module_paths.insert(resolved, name);
+        }
+    }
+
     pub fn run(&mut self, program: &[Located], ids: usize) -> Result<(), String> {
+        let mut program = program.to_vec();
+        self.prepare(&mut program)?;
+        checker::Checker::new().check(&program)?;
         let mut resolver = Resolver::new(ids);
-        resolver.program(program);
+        resolver.program(&program);
         self.table = Rc::new(resolver.table);
         let globals = self.globals.clone();
-        self.execute_block(program, globals)
+        self.execute_block(&program, globals)
+    }
+
+    pub fn prepare(&mut self, program: &mut [Located]) -> Result<(), String> {
+        for statement in program.iter_mut() {
+            if let Stmt::Import { path, alias, .. } = &mut statement.kind {
+                if alias.is_none() {
+                    let target = self.resolve(path);
+                    *alias = Some(self.declared_name(&target)?);
+                }
+            }
+        }
+        let mut imported: Vec<(String, String, Vec<String>)> = Vec::new();
+        for statement in program.iter() {
+            if let Stmt::Import { path, alias, .. } = &statement.kind {
+                let module = self.load_module(path, statement.line)?;
+                let keys = match &module {
+                    Value::Map(map) => map.borrow().keys(),
+                    _ => Vec::new(),
+                };
+                let name = self.module_paths.get(&self.resolve(path)).cloned().unwrap_or_default();
+                imported.push((alias.clone().unwrap_or_default(), name, keys));
+            }
+        }
+        check_member_access(program, &imported)
     }
 
     fn execute_block(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<(), String> {
@@ -491,9 +591,19 @@ impl Machine {
                 Ok(Flow::Normal)
             }
             Stmt::Import { path, alias, id } => {
-                let module = self.load_module(path)?;
-                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {alias}"))?;
+                let module = self.load_module(path, 0)?;
+                let bound = alias.clone().unwrap_or_else(|| self.module_paths.get(&self.resolve(path)).cloned().unwrap_or_default());
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {bound}"))?;
                 Env::define(&scope, index, module);
+                Ok(Flow::Normal)
+            }
+            Stmt::ExportLet { name, id, value, .. } => {
+                let value = match value {
+                    Some(expression) => self.evaluate(expression, scope.clone())?,
+                    None => Value::Nil,
+                };
+                let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
+                Env::define(&scope, index, value);
                 Ok(Flow::Normal)
             }
             Stmt::Use { path } => {
@@ -1105,5 +1215,222 @@ fn equal(left: &Value, right: &Value) -> bool {
         (Value::Map(a), Value::Map(b)) => Rc::ptr_eq(a, b),
         (Value::Function(a), Value::Function(b)) => Rc::ptr_eq(a, b),
         _ => false,
+    }
+}
+
+fn check_member_access(program: &[Located], imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+    if imported.is_empty() {
+        return Ok(());
+    }
+    for statement in program {
+        check_statement(&statement.kind, statement.line, imported)?;
+    }
+    Ok(())
+}
+
+fn check_statement(statement: &Stmt, line: usize, imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+    match statement {
+        Stmt::Print(expression) | Stmt::Expression(expression) => check_expression(expression, line, imported),
+        Stmt::Let { value, .. } | Stmt::ExportLet { value, .. } => match value {
+            Some(expression) => check_expression(expression, line, imported),
+            None => Ok(()),
+        },
+        Stmt::Function { body, .. } | Stmt::ExportFunction { body, .. } => {
+            for statement in body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            Ok(())
+        }
+        Stmt::If { condition, then_body, else_body } => {
+            check_expression(condition, line, imported)?;
+            for statement in then_body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            for statement in else_body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            Ok(())
+        }
+        Stmt::While { condition, body } => {
+            check_expression(condition, line, imported)?;
+            for statement in body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            Ok(())
+        }
+        Stmt::For { iterable, body, .. } => {
+            check_expression(iterable, line, imported)?;
+            for statement in body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            Ok(())
+        }
+        Stmt::Return(value) => match value {
+            Some(expression) => check_expression(expression, line, imported),
+            None => Ok(()),
+        },
+        Stmt::Block(body) => {
+            for statement in body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_expression(expression: &Expr, line: usize, imported: &[(String, String, Vec<String>)]) -> Result<(), String> {
+    if let Expr::Member { object, name } = expression {
+        if let Expr::Name { name: target, .. } = object.as_ref() {
+            if let Some((_, module, exports)) = imported.iter().find(|(alias, _, _)| alias == target) {
+                if !exports.iter().any(|export| export == name) {
+                    return Err(format!("{module} has no export called {name} at line {line}"));
+                }
+            }
+        }
+    }
+    match expression {
+        Expr::List(items) => {
+            for item in items {
+                check_expression(item, line, imported)?;
+            }
+        }
+        Expr::Map(entries) => {
+            for (_, item) in entries {
+                check_expression(item, line, imported)?;
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            check_expression(left, line, imported)?;
+            check_expression(right, line, imported)?;
+        }
+        Expr::Unary { value, .. } => check_expression(value, line, imported)?,
+        Expr::Call { callee, args } => {
+            check_expression(callee, line, imported)?;
+            for argument in args {
+                check_expression(argument, line, imported)?;
+            }
+        }
+        Expr::Index { object, index } => {
+            check_expression(object, line, imported)?;
+            check_expression(index, line, imported)?;
+        }
+        Expr::Member { object, .. } => check_expression(object, line, imported)?,
+        Expr::IndexAssign { object, index, value } => {
+            check_expression(object, line, imported)?;
+            check_expression(index, line, imported)?;
+            check_expression(value, line, imported)?;
+        }
+        Expr::MemberAssign { object, value, .. } => {
+            check_expression(object, line, imported)?;
+            check_expression(value, line, imported)?;
+        }
+        Expr::Assign { value, .. } => check_expression(value, line, imported)?,
+        Expr::Range { from, to } => {
+            check_expression(from, line, imported)?;
+            check_expression(to, line, imported)?;
+        }
+        Expr::Try(inner) => check_expression(inner, line, imported)?,
+        Expr::Lambda { body, .. } => {
+            for statement in body {
+                check_statement(&statement.kind, statement.line, imported)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+    use crate::lexer;
+    use crate::parser::Parser;
+    use std::fs;
+
+    fn workspace(name: &str) -> PathBuf {
+        let mut directory = std::env::temp_dir();
+        directory.push(format!("moss-modules-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    fn write(directory: &Path, name: &str, source: &str) {
+        let path = directory.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, source).unwrap();
+    }
+
+    fn run_file(entry: &Path) -> Result<Vec<String>, String> {
+        let source = fs::read_to_string(entry).map_err(|error| error.to_string())?;
+        let tokens = lexer::tokenize(&source)?;
+        let mut parser = Parser::new(tokens);
+        let program = parser.program()?;
+        let ids = parser.ids_used();
+        let base = entry.parent().unwrap().to_path_buf();
+        let mut machine = Machine::new(base);
+        machine.set_entry(entry.to_str().unwrap());
+        machine.run(&program, ids)?;
+        Ok(machine.output)
+    }
+
+    #[test]
+    fn runs_a_module_and_keeps_its_private_names_private() {
+        let directory = workspace("private");
+        write(&directory, "lib/text.moss", "module text;\nfn shout(s) { return upper(s) + \"!\"; }\nexport fn title(s) { return shout(s); }\nexport let version = 1;");
+        write(&directory, "main.moss", "import \"lib/text.moss\" as text;\nprint(text.title(\"hi\"));\nprint(text.version);");
+        let output = run_file(&directory.join("main.moss")).unwrap();
+        assert_eq!(output, vec!["HI!".to_string(), "1".to_string()]);
+    }
+
+    #[test]
+    fn refuses_a_name_a_module_does_not_export() {
+        let directory = workspace("export-check");
+        write(&directory, "lib/text.moss", "module text;\nfn shout(s) { return s; }\nexport fn title(s) { return shout(s); }");
+        write(&directory, "main.moss", "import \"lib/text.moss\" as text;\nprint(text.shout(\"x\"));");
+        let error = run_file(&directory.join("main.moss")).unwrap_err();
+        assert_eq!(error, "text has no export called shout at line 2");
+    }
+
+    #[test]
+    fn refuses_a_circular_import() {
+        let directory = workspace("circular");
+        write(&directory, "a.moss", "import \"b.moss\" as b;\nprint(b.fb());");
+        write(&directory, "b.moss", "import \"a.moss\" as a;\nexport fn fb() { return 2; }");
+        write(&directory, "main.moss", "import \"a.moss\" as a;\nprint(a.fb());");
+        let error = run_file(&directory.join("main.moss")).unwrap_err();
+        assert!(error.starts_with("circular import of "), "{error}");
+        assert!(error.ends_with("a.moss at line 1"), "{error}");
+    }
+
+    #[test]
+    fn refuses_two_modules_with_one_name() {
+        let directory = workspace("duplicate");
+        write(&directory, "one.moss", "module same;\nexport fn f1() { return 1; }");
+        write(&directory, "two.moss", "module same;\nexport fn f2() { return 2; }");
+        write(&directory, "main.moss", "import \"one.moss\" as one;\nimport \"two.moss\" as two;\nprint(one.f1() + two.f2());");
+        let error = run_file(&directory.join("main.moss")).unwrap_err();
+        assert_eq!(error, "two modules are both called same at line 2");
+    }
+
+    #[test]
+    fn takes_a_modules_name_from_its_file() {
+        let directory = workspace("basename");
+        write(&directory, "lib/greet.moss", "export fn hello(n) { return \"hello \" + n; }");
+        write(&directory, "main.moss", "import \"lib/greet.moss\";\nprint(greet.hello(\"moss\"));");
+        let output = run_file(&directory.join("main.moss")).unwrap();
+        assert_eq!(output, vec!["hello moss".to_string()]);
+    }
+
+    #[test]
+    fn shares_one_copy_between_two_imports() {
+        let directory = workspace("shared");
+        write(&directory, "lib/counter.moss", "export let count = 0;\nexport fn bump() {\n  count = count + 1;\n  return count;\n}");
+        write(&directory, "main.moss", "import \"lib/counter.moss\" as a;\nimport \"lib/counter.moss\" as b;\nprint(a.bump());\nprint(b.bump());");
+        let output = run_file(&directory.join("main.moss")).unwrap();
+        assert_eq!(output, vec!["1".to_string(), "2".to_string()]);
     }
 }

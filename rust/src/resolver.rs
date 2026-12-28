@@ -72,7 +72,7 @@ impl Resolver {
 
     fn statement(&mut self, statement: &Stmt) {
         match statement {
-            Stmt::Let { name, id, value, .. } => {
+            Stmt::Let { name, id, value, .. } | Stmt::ExportLet { name, id, value, .. } => {
                 if let Some(expression) = value {
                     self.expression(expression);
                 }
@@ -106,7 +106,8 @@ impl Resolver {
                     self.expression(expression);
                 }
             }
-            Stmt::Import { alias, id, .. } => self.bind(alias, *id),
+            Stmt::Import { alias: Some(alias), id, .. } => self.bind(alias, *id),
+            Stmt::Import { .. } => {}
             Stmt::Break | Stmt::Continue | Stmt::Module { .. } | Stmt::Use { .. } => {}
             Stmt::Block(statements) => self.block(statements, true),
         }
