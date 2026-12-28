@@ -20,13 +20,19 @@ class Compiler {
     this.code = [];
     this.constants = [];
     this.lines = [];
+    this.columns = [];
+    this.files = [];
+    this.fileAt = [];
+    this.fileIndex = 0;
     this.scopes = [{ parent: null, names: new Set() }];
     this.hidden = 0;
   }
 
-  emit(op, operand = null, line = 0) {
+  emit(op, operand = null, line = 0, column = 0) {
     this.code.push([op, operand]);
     this.lines.push(line);
+    this.columns.push(column);
+    this.fileAt.push(this.fileIndex);
     return this.code.length - 1;
   }
 
@@ -74,28 +80,29 @@ class Compiler {
   compileProgram(program) {
     for (const statement of program.body) this.compileStatement(statement);
     this.emit("HALT", null, this.lines[this.lines.length - 1] || 0);
-    return { code: this.code, constants: this.constants, lines: this.lines };
+    return { code: this.code, constants: this.constants, lines: this.lines,
+             columns: this.columns, files: this.files, fileAt: this.fileAt };
   }
 
   compileStatement(node) {
     switch (node.type) {
       case "Let": {
         if (node.value) this.compileExpression(node.value);
-        else this.emit("NIL", null, node.line);
-        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line);
+        else this.emit("NIL", null, node.line, node.column);
+        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line, node.column);
         this.declare(node.name);
         return;
       }
       case "Function": {
         const fn = this.compileFunction(node, node.name);
-        this.emit("CLOSURE", this.constant(fn), node.line);
-        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line);
+        this.emit("CLOSURE", this.constant(fn), node.line, node.column);
+        this.emit("DEFINE", this.constant(this.nameFor(node.name)), node.line, node.column);
         this.declare(node.name);
         return;
       }
       case "Print": {
         this.compileExpression(node.value);
-        this.emit("PRINT", null, node.line);
+        this.emit("PRINT", null, node.line, node.column);
         return;
       }
       case "Block": {
@@ -106,10 +113,10 @@ class Compiler {
       }
       case "If": {
         this.compileExpression(node.test);
-        const jumpElse = this.emit("JUMP_IF_FALSE", null, node.line);
+        const jumpElse = this.emit("JUMP_IF_FALSE", null, node.line, node.column);
         this.compileStatement(node.consequent);
         if (node.alternate) {
-          const jumpEnd = this.emit("JUMP", null, node.line);
+          const jumpEnd = this.emit("JUMP", null, node.line, node.column);
           this.patch(jumpElse, this.code.length);
           this.compileStatement(node.alternate);
           this.patch(jumpEnd, this.code.length);
@@ -121,13 +128,13 @@ class Compiler {
       case "While": {
         const start = this.code.length;
         this.compileExpression(node.test);
-        const exit = this.emit("JUMP_IF_FALSE", null, node.line);
+        const exit = this.emit("JUMP_IF_FALSE", null, node.line, node.column);
         const loop = { start, exits: [], continues: [], depth: this.scopes.length };
         this.loops.push(loop);
         this.compileStatement(node.body);
         this.loops.pop();
         for (const jump of loop.continues) this.patch(jump, start);
-        this.emit("JUMP", start, node.line);
+        this.emit("JUMP", start, node.line, node.column);
         this.patch(exit, this.code.length);
         for (const jump of loop.exits) this.patch(jump, this.code.length);
         return;
@@ -137,27 +144,27 @@ class Compiler {
         return;
       case "Return": {
         if (node.value) this.compileExpression(node.value);
-        else this.emit("NIL", null, node.line);
-        this.emit("RETURN", null, node.line);
+        else this.emit("NIL", null, node.line, node.column);
+        this.emit("RETURN", null, node.line, node.column);
         return;
       }
       case "Break": {
         const loop = this.loops[this.loops.length - 1];
         if (!loop) throw new CompileError("break outside a loop", node.line);
         this.unwind(node.line);
-        loop.exits.push(this.emit("JUMP", null, node.line));
+        loop.exits.push(this.emit("JUMP", null, node.line, node.column));
         return;
       }
       case "Continue": {
         const loop = this.loops[this.loops.length - 1];
         if (!loop) throw new CompileError("continue outside a loop", node.line);
         this.unwind(node.line);
-        loop.continues.push(this.emit("JUMP", null, node.line));
+        loop.continues.push(this.emit("JUMP", null, node.line, node.column));
         return;
       }
       case "Expression":
         this.compileExpression(node.expression);
-        this.emit("POP", null, node.line);
+        this.emit("POP", null, node.line, node.column);
         return;
       default:
         throw new CompileError(`cannot compile ${node.type}`, node.line || 0);
@@ -169,18 +176,18 @@ class Compiler {
     const iteratorName = this.hiddenName("range");
     if (node.end) {
       this.compileExpression(node.iterable);
-      this.emit("DEFINE", this.constant(iteratorName), node.line);
+      this.emit("DEFINE", this.constant(iteratorName), node.line, node.column);
       const limitName = this.hiddenName("limit");
       this.compileExpression(node.end);
-      this.emit("DEFINE", this.constant(limitName), node.line);
+      this.emit("DEFINE", this.constant(limitName), node.line, node.column);
       const start = this.code.length;
-      this.emit("GET", this.constant(iteratorName), node.line);
-      this.emit("GET", this.constant(limitName), node.line);
-      this.emit("LT", null, node.line);
-      const exit = this.emit("JUMP_IF_FALSE", null, node.line);
+      this.emit("GET", this.constant(iteratorName), node.line, node.column);
+      this.emit("GET", this.constant(limitName), node.line, node.column);
+      this.emit("LT", null, node.line, node.column);
+      const exit = this.emit("JUMP_IF_FALSE", null, node.line, node.column);
       this.enterScope();
-      this.emit("GET", this.constant(iteratorName), node.line);
-      this.emit("DEFINE", this.constant(node.name), node.line);
+      this.emit("GET", this.constant(iteratorName), node.line, node.column);
+      this.emit("DEFINE", this.constant(node.name), node.line, node.column);
       this.declare(node.name);
       const loop = { start, exits: [], continues: [], depth: this.scopes.length };
       this.loops.push(loop);
@@ -188,32 +195,32 @@ class Compiler {
       this.loops.pop();
       this.exitScope(node.line);
       for (const jump of loop.continues) this.patch(jump, this.code.length);
-      this.emit("GET", this.constant(iteratorName), node.line);
-      this.emit("CONST", this.constant(1), node.line);
-      this.emit("ADD", null, node.line);
-      this.emit("SET", this.constant(iteratorName), node.line);
-      this.emit("POP", null, node.line);
-      this.emit("JUMP", start, node.line);
+      this.emit("GET", this.constant(iteratorName), node.line, node.column);
+      this.emit("CONST", this.constant(1), node.line, node.column);
+      this.emit("ADD", null, node.line, node.column);
+      this.emit("SET", this.constant(iteratorName), node.line, node.column);
+      this.emit("POP", null, node.line, node.column);
+      this.emit("JUMP", start, node.line, node.column);
       this.patch(exit, this.code.length);
       for (const jump of loop.exits) this.patch(jump, this.code.length);
     } else {
       const itemsName = this.hiddenName("items");
       this.compileExpression(node.iterable);
-      this.emit("DEFINE", this.constant(itemsName), node.line);
+      this.emit("DEFINE", this.constant(itemsName), node.line, node.column);
       const indexName = this.hiddenName("index");
-      this.emit("CONST", this.constant(0), node.line);
-      this.emit("DEFINE", this.constant(indexName), node.line);
+      this.emit("CONST", this.constant(0), node.line, node.column);
+      this.emit("DEFINE", this.constant(indexName), node.line, node.column);
       const start = this.code.length;
-      this.emit("GET", this.constant(indexName), node.line);
-      this.emit("GET", this.constant(itemsName), node.line);
-      this.emit("LEN", null, node.line);
-      this.emit("LT", null, node.line);
-      const exit = this.emit("JUMP_IF_FALSE", null, node.line);
+      this.emit("GET", this.constant(indexName), node.line, node.column);
+      this.emit("GET", this.constant(itemsName), node.line, node.column);
+      this.emit("LEN", null, node.line, node.column);
+      this.emit("LT", null, node.line, node.column);
+      const exit = this.emit("JUMP_IF_FALSE", null, node.line, node.column);
       this.enterScope();
-      this.emit("GET", this.constant(itemsName), node.line);
-      this.emit("GET", this.constant(indexName), node.line);
-      this.emit("INDEX_GET", null, node.line);
-      this.emit("DEFINE", this.constant(node.name), node.line);
+      this.emit("GET", this.constant(itemsName), node.line, node.column);
+      this.emit("GET", this.constant(indexName), node.line, node.column);
+      this.emit("INDEX_GET", null, node.line, node.column);
+      this.emit("DEFINE", this.constant(node.name), node.line, node.column);
       this.declare(node.name);
       const listLoop = { start, exits: [], continues: [], depth: this.scopes.length };
       this.loops.push(listLoop);
@@ -221,12 +228,12 @@ class Compiler {
       this.loops.pop();
       this.exitScope(node.line);
       for (const jump of listLoop.continues) this.patch(jump, this.code.length);
-      this.emit("GET", this.constant(indexName), node.line);
-      this.emit("CONST", this.constant(1), node.line);
-      this.emit("ADD", null, node.line);
-      this.emit("SET", this.constant(indexName), node.line);
-      this.emit("POP", null, node.line);
-      this.emit("JUMP", start, node.line);
+      this.emit("GET", this.constant(indexName), node.line, node.column);
+      this.emit("CONST", this.constant(1), node.line, node.column);
+      this.emit("ADD", null, node.line, node.column);
+      this.emit("SET", this.constant(indexName), node.line, node.column);
+      this.emit("POP", null, node.line, node.column);
+      this.emit("JUMP", start, node.line, node.column);
       this.patch(exit, this.code.length);
       for (const jump of listLoop.exits) this.patch(jump, this.code.length);
     }
@@ -244,8 +251,8 @@ class Compiler {
     this.loops = [];
     for (const param of node.params) this.declare(param);
     for (const statement of node.body.body) this.compileStatement(statement);
-    this.emit("NIL", null, node.line);
-    this.emit("RETURN", null, node.line);
+    this.emit("NIL", null, node.line, node.column);
+    this.emit("RETURN", null, node.line, node.column);
     const fn = { name: name || "<lambda>", arity: node.params.length, params: node.params,
                  code: this.code, lines: this.lines, constants: this.constants };
     this.code = savedCode;
@@ -258,24 +265,24 @@ class Compiler {
   compileExpression(node) {
     switch (node.type) {
       case "Literal":
-        if (node.value === null) this.emit("NIL", null, node.line);
-        else if (node.value === true) this.emit("TRUE", null, node.line);
-        else if (node.value === false) this.emit("FALSE", null, node.line);
-        else this.emit("CONST", this.constant(node.value), node.line);
+        if (node.value === null) this.emit("NIL", null, node.line, node.column);
+        else if (node.value === true) this.emit("TRUE", null, node.line, node.column);
+        else if (node.value === false) this.emit("FALSE", null, node.line, node.column);
+        else this.emit("CONST", this.constant(node.value), node.line, node.column);
         return;
       case "Name":
-        this.emit("GET", this.constant(this.nameFor(node.name)), node.line);
+        this.emit("GET", this.constant(this.nameFor(node.name)), node.line, node.column);
         return;
       case "Assign":
         this.compileExpression(node.value);
-        this.emit("SET", this.constant(this.nameFor(node.name)), node.line);
+        this.emit("SET", this.constant(this.nameFor(node.name)), node.line, node.column);
         return;
       case "Binary": {
         if (["and", "&&", "or", "||"].includes(node.operator)) {
           const shortcut = node.operator === "and" || node.operator === "&&" ? "JUMP_IF_FALSE_KEEP" : "JUMP_IF_TRUE_KEEP";
           this.compileExpression(node.left);
-          const jump = this.emit(shortcut, null, node.line);
-          this.emit("POP", null, node.line);
+          const jump = this.emit(shortcut, null, node.line, node.column);
+          this.emit("POP", null, node.line, node.column);
           this.compileExpression(node.right);
           this.patch(jump, this.code.length);
           return;
@@ -285,65 +292,65 @@ class Compiler {
         const table = { "+": "ADD", "-": "SUB", "*": "MUL", "/": "DIV", "%": "MOD",
                         "==": "EQ", "!=": "NE", "<": "LT", "<=": "LE", ">": "GT", ">=": "GE",
                         "and": "AND", "&&": "AND", "or": "OR", "||": "OR" };
-        this.emit(table[node.operator], null, node.line);
+        this.emit(table[node.operator], null, node.line, node.column);
         return;
       }
       case "Unary": {
         this.compileExpression(node.operand);
-        this.emit(node.operator === "-" ? "NEG" : "NOT", null, node.line);
+        this.emit(node.operator === "-" ? "NEG" : "NOT", null, node.line, node.column);
         return;
       }
       case "List": {
         for (const item of node.items) this.compileExpression(item);
-        this.emit("BUILD_LIST", node.items.length, node.line);
+        this.emit("BUILD_LIST", node.items.length, node.line, node.column);
         return;
       }
       case "Map": {
         for (const entry of node.entries) {
-          this.emit("CONST", this.constant(entry.key), node.line);
+          this.emit("CONST", this.constant(entry.key), node.line, node.column);
           this.compileExpression(entry.value);
         }
-        this.emit("BUILD_MAP", node.entries.length, node.line);
+        this.emit("BUILD_MAP", node.entries.length, node.line, node.column);
         return;
       }
       case "Index": {
         this.compileExpression(node.object);
         this.compileExpression(node.index);
-        this.emit("INDEX_GET", null, node.line);
+        this.emit("INDEX_GET", null, node.line, node.column);
         return;
       }
       case "IndexAssign": {
         this.compileExpression(node.object);
         this.compileExpression(node.index);
         this.compileExpression(node.value);
-        this.emit("INDEX_SET", null, node.line);
+        this.emit("INDEX_SET", null, node.line, node.column);
         return;
       }
       case "Member": {
         this.compileExpression(node.object);
-        this.emit("GET_FIELD", this.constant(node.name), node.line);
+        this.emit("GET_FIELD", this.constant(node.name), node.line, node.column);
         return;
       }
       case "MemberAssign": {
         this.compileExpression(node.object);
         this.compileExpression(node.value);
-        this.emit("SET_FIELD", this.constant(node.name), node.line);
+        this.emit("SET_FIELD", this.constant(node.name), node.line, node.column);
         return;
       }
       case "Try": {
         this.compileExpression(node.value);
-        this.emit("TRY", null, node.line);
+        this.emit("TRY", null, node.line, node.column);
         return;
       }
       case "Call": {
         this.compileExpression(node.callee);
         for (const arg of node.args) this.compileExpression(arg);
-        this.emit("CALL", node.args.length, node.line);
+        this.emit("CALL", node.args.length, node.line, node.column);
         return;
       }
       case "Lambda": {
         const fn = this.compileFunction(node, null);
-        this.emit("CLOSURE", this.constant(fn), node.line);
+        this.emit("CLOSURE", this.constant(fn), node.line, node.column);
         return;
       }
       default:
@@ -370,6 +377,8 @@ export function compileModules(graph) {
   compiler.loops = [];
   const warnings = [];
   for (const module of graph.order) {
+    compiler.fileIndex = compiler.files.length;
+    compiler.files.push(module.path);
     compiler.modulePrefix = module.name;
     compiler.moduleNames = new Map();
     for (const statement of module.body) {
@@ -389,7 +398,8 @@ export function compileModules(graph) {
     for (const statement of module.body) compiler.compileStatement(statement);
   }
   compiler.emit("HALT", null, 0);
-  const bytecode = { code: compiler.code, constants: compiler.constants, lines: compiler.lines };
+  const bytecode = { code: compiler.code, constants: compiler.constants, lines: compiler.lines,
+                     columns: compiler.columns, files: compiler.files, fileAt: compiler.fileAt };
   return { ...bytecode, warnings: moduleWarnings };
 }
 

@@ -1,12 +1,35 @@
 import { Heap } from "./heap.js";
 
 export class RuntimeError extends Error {
-  constructor(message, line) {
-    super(`${message} at line ${line}`);
+  constructor(message, line, column = 0, file = "") {
+    super(message);
     this.name = "RuntimeError";
+    this.reason = message;
     this.line = line;
+    this.column = column;
+    this.file = file;
+    this.message = where(message, line, column, file);
   }
 }
+
+const where = (reason, line, column, file) => {
+  if (!line) return reason;
+  if (!column && !file) return `${reason} at line ${line}`;
+  return `${reason} at ${file ? `${file}:` : ""}${line}${column ? `:${column}` : ""}`;
+};
+
+const stamp = (error, at, bytecode) => {
+  if (!(error instanceof RuntimeError) || error.file || !error.line) return error;
+  const columns = bytecode.columns || [];
+  const files = bytecode.files || [];
+  const fileAt = bytecode.fileAt || [];
+  const column = columns[at] || 0;
+  const file = files[fileAt[at]] || "";
+  error.column = column;
+  error.file = file;
+  error.message = where(error.reason, error.line, column, file);
+  return error;
+};
 
 class Environment {
   constructor(parent = null) {
@@ -708,6 +731,7 @@ export function run(bytecode, options = {}) {
 
   const lineAt = (at) => lines[at] || 0;
 
+  try {
   while (pointer < code.length) {
     steps += 1;
     if (steps > maxSteps) throw new RuntimeError("the program ran too long and was stopped", lines[pointer] || 0);
@@ -981,6 +1005,10 @@ export function run(bytecode, options = {}) {
       default:
         throw new RuntimeError(`unknown instruction ${op}`, line);
     }
+  }
+
+  } catch (error) {
+    throw stamp(error, pointer, bytecode);
   }
 
   return { output, stack, globals };
