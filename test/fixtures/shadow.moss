@@ -1,0 +1,48 @@
+let value = "module value";
+let counter = 10;
+fn helper() {
+  return "module helper";
+}
+
+fn show(value) {
+  return "param " + value;
+}
+
+fn touch(value) {
+  value = value + "!";
+  return "touched " + value;
+}
+
+fn outer(value) {
+  fn inner(value) {
+    return "inner " + value;
+  }
+  return inner("in") + " outer " + value;
+}
+
+fn keeps(value) {
+  fn reads() {
+    return "reads " + value;
+  }
+  return reads();
+}
+
+print show("argument");
+print helper();
+print touch("x");
+print counter;
+print value;
+print outer("out");
+print keeps("kept");
+
+let item = "outside";
+for (item in ["a", "b"]) {
+  print "loop " + item;
+}
+print item;
+
+let count = 3;
+while (count > 0) {
+  count = count - 1;
+}
+print count;

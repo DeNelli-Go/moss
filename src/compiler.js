@@ -250,7 +250,7 @@ class Compiler {
     const savedLoops = this.loops;
     this.code = [];
     this.lines = [];
-    this.scopes = [{ parent: null, names: new Set(node.params) }];
+    this.scopes = [...savedScopes, { parent: savedScopes[savedScopes.length - 1], names: new Set(node.params) }];
     this.loops = [];
     for (const param of node.params) this.declare(param);
     for (const statement of node.body.body) this.compileStatement(statement);
