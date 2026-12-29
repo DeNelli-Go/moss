@@ -1,0 +1,175 @@
+module transport;
+import "aes.moss" as aes;
+
+export let abridged_tag = 239;
+
+export let intermediate_tag = 238;
+
+export let padded_tag = 221;
+
+export fn increment(block) {
+  let out = slice(block, 0, len(block));
+  let index = len(out) - 1;
+  let carry = 1;
+  while (index >= 0 and carry == 1) {
+    let total = out[index] + carry;
+    out[index] = total % 256;
+    carry = floor(total / 256);
+    index = index - 1;
+  }
+  return out;
+}
+
+export fn ctr(key, iv, data) {
+  let counter = slice(iv, 0, 16);
+  let out = [];
+  let at = 0;
+  while (at < len(data)) {
+    let block = aes.encrypt_block(key, counter);
+    let index = 0;
+    while (index < 16 and at + index < len(data)) {
+      push(out, aes.xor_byte(data[at + index], block[index]));
+      index = index + 1;
+    }
+    counter = increment(counter);
+    at = at + 16;
+  }
+  return { data: out, iv: counter };
+}
+
+fn little(value, size) {
+  let out = [];
+  let rest = value;
+  let index = 0;
+  while (index < size) {
+    push(out, rest % 256);
+    rest = floor(rest / 256);
+    index = index + 1;
+  }
+  return out;
+}
+
+export fn abridged(payload, quick) {
+  let words = floor(len(payload) / 4);
+  let out = [];
+  if (words < 127) {
+    let header = words;
+    if (quick) {
+      header = words + 128;
+    }
+    push(out, header);
+  } else {
+    if (quick) {
+      push(out, 255);
+    } else {
+      push(out, 127);
+    }
+    for (byte in little(words, 3)) {
+      push(out, byte);
+    }
+  }
+  for (byte in payload) {
+    push(out, byte);
+  }
+  return out;
+}
+
+export fn abridged_length(header) {
+  if (header[0] == 127 or header[0] == 255) {
+    return { length: (header[1] + header[2] * 256 + header[3] * 65536) * 4, size: 4 };
+  }
+  return { length: header[0] % 128 * 4, size: 1 };
+}
+
+export fn intermediate(payload, quick) {
+  let size = len(payload);
+  if (quick) {
+    size = size + 2147483648;
+  }
+  let out = little(size, 4);
+  for (byte in payload) {
+    push(out, byte);
+  }
+  return out;
+}
+
+export fn intermediate_length(header) {
+  return header[0] + header[1] * 256 + header[2] * 65536 + header[3] * 16777216;
+}
+
+export fn padded_intermediate(payload, padding, quick) {
+  let total = len(payload) + len(padding);
+  if (quick) {
+    total = total + 2147483648;
+  }
+  let out = little(total, 4);
+  for (byte in payload) {
+    push(out, byte);
+  }
+  for (byte in padding) {
+    push(out, byte);
+  }
+  return out;
+}
+
+fn tagged(protocol) {
+  let out = [];
+  let rest = protocol;
+  let index = 0;
+  while (index < 4) {
+    push(out, rest % 256);
+    rest = floor(rest / 256);
+    index = index + 1;
+  }
+  return out;
+}
+
+fn reversed(data) {
+  let out = [];
+  let index = len(data) - 1;
+  while (index >= 0) {
+    push(out, data[index]);
+    index = index - 1;
+  }
+  return out;
+}
+
+fn digest(parts) {
+  let joined = [];
+  for (part in parts) {
+    for (byte in part) {
+      push(joined, byte);
+    }
+  }
+  return bytes_codes(sha256(bytes_from_codes(joined)));
+}
+
+fn pair(init, secret) {
+  return { key: digest([slice(init, 8, 40), secret]), iv: slice(init, 40, 56) };
+}
+
+export fn obfuscated(random, protocol, dc, secret) {
+  let init = slice(random, 0, 64);
+  let tag = tagged(protocol);
+  let index = 0;
+  while (index < 4) {
+    init[56 + index] = tag[index];
+    index = index + 1;
+  }
+  let zone = dc;
+  if (zone < 0) {
+    zone = zone + 65536;
+  }
+  init[60] = zone % 256;
+  init[61] = floor(zone / 256) % 256;
+  let outbound = pair(init, secret);
+  let inbound = pair(reversed(init), secret);
+  let sealed = ctr(outbound["key"], outbound["iv"], init);
+  let header = slice(init, 0, 56);
+  index = 56;
+  while (index < 64) {
+    push(header, sealed["data"][index]);
+    index = index + 1;
+  }
+  return { header: header, key: outbound["key"], iv: sealed["iv"], read_key: inbound["key"], read_iv: inbound["iv"] };
+}

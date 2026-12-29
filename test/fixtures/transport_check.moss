@@ -1,0 +1,59 @@
+import "../../lib/transport.moss" as transport;
+
+let digits = "0123456789abcdef";
+
+fn hex(bytes) {
+  let out = "";
+  for (byte in bytes) {
+    out = out + digits[floor(byte / 16)] + digits[byte % 16];
+  }
+  return out;
+}
+
+fn count(size, step) {
+  let out = [];
+  let index = 0;
+  while (index < size) {
+    push(out, index * step % 256);
+    index = index + 1;
+  }
+  return out;
+}
+
+print hex(transport.abridged([1, 2, 3, 4], false));
+
+print hex(transport.abridged(count(600, 1), false));
+
+print hex(transport.abridged([1, 2, 3, 4], true));
+
+print str(transport.abridged_length([1, 0, 0, 0])["length"]);
+
+print str(transport.abridged_length([127, 150, 0, 0])["length"]);
+
+print hex(transport.intermediate([1, 2, 3, 4], false));
+
+print str(transport.intermediate_length([4, 0, 0, 0]));
+
+print hex(transport.padded_intermediate([1, 2, 3, 4], [0, 0], false));
+
+let key = count(32, 7);
+
+let iv = count(16, 3);
+
+let sealed = transport.ctr(key, iv, count(40, 5));
+
+print hex(sealed["data"]);
+
+print hex(sealed["iv"]);
+
+let random = count(64, 11);
+
+let made = transport.obfuscated(random, 239, -2, []);
+
+print hex(made["header"]);
+
+print hex(made["key"]);
+
+print hex(made["iv"]);
+
+print hex(made["read_key"]);
