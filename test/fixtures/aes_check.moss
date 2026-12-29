@@ -1,0 +1,51 @@
+import "../../lib/aes.moss" as aes;
+
+let digits = "0123456789abcdef";
+
+fn hex(bytes) {
+  let out = "";
+  for (byte in bytes) {
+    out = out + digits[floor(byte / 16)] + digits[byte % 16];
+  }
+  return out;
+}
+
+fn count(size, step) {
+  let out = [];
+  let index = 0;
+  while (index < size) {
+    push(out, index * step % 256);
+    index = index + 1;
+  }
+  return out;
+}
+
+let fips_key = count(32, 1);
+
+let fips_block = [0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255];
+
+let fips_cipher = aes.encrypt_block(fips_key, fips_block);
+
+print hex(fips_cipher);
+
+print hex(aes.decrypt_block(fips_key, fips_cipher));
+
+let other_key = count(32, 7);
+
+let other_block = count(16, 13);
+
+let other_cipher = aes.encrypt_block(other_key, other_block);
+
+print hex(other_cipher);
+
+print hex(aes.decrypt_block(other_key, other_cipher));
+
+let iv = count(32, 3);
+
+let message = count(64, 5);
+
+let sealed = aes.encrypt_ige(fips_key, iv, message);
+
+print hex(sealed);
+
+print hex(aes.decrypt_ige(fips_key, iv, sealed));

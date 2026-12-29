@@ -5,16 +5,15 @@ here is measured against the reference engine in `src/`, not against an ideal.
 
 ## Running a program
 
-- `moss-rs program.moss` runs a source file through the tree-walking path, and that path does not have the
-  host: no `read_file`, no `http_get`, no `base64_encode`, no `serve`. The way to run a program with the host
-  is the bytecode the compiler writes:
-
-  ```
-  node bin/moss.js bytecode program.moss > program.json
-  moss-rs --bytecode program.json
-  ```
-
-  This is the one gap that surprises people, because the source path looks like it should work.
+- `moss-rs program.moss` and `moss-rs --bytecode program.json` now reach the same builtin implementation:
+  the runtime hands every name in the builtin table to the interpreter's `call_builtin`, so the host is there
+  on both paths. `read_file`, `http_get`, `base64_encode` and the hashes work from a source file, which they
+  did not before.
+- The **browser build is the one without the host**. The `wasm` lib compiles without `engine.rs` and its
+  http, file and TLS code, so its runtime keeps arms for the pure-language builtins and answers
+  `moss-rs does not know NAME yet` for everything else. A program that runs in the playground and uses
+  `read_file`, `http_get` or `sha256` will work in the CLI and fail there. That is a real boundary, not a
+  bug to report twice.
 
 ## Modules
 

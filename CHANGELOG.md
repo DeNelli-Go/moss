@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**AES-256 in moss, and IGE on top of it**
+
+- `lib/aes.moss`: the S-box and its inverse generated from the field arithmetic rather than typed in, key
+  expansion for a 256-bit key, `encrypt_block`, `decrypt_block`, and `encrypt_ige` and `decrypt_ige` over any
+  multiple of sixteen bytes. Byte arithmetic is the same nibble table the hashes use, because moss has no
+  bitwise operators.
+- Vectors: the FIPS-197 C.3 block (`8ea2b7ca516745bfeafc49904b496089`), an arbitrary key and block against
+  node's `aes-256-ecb`, and IGE against a reference that chains node's ECB block by block inside the test.
+- One real fault, found by the round-trip and not by the vectors: the first IGE chained on `E(p ⊕ c)` instead
+  of on the ciphertext block it produces, so encryption agreed with my own reference and decryption did not
+  invert it. Two implementations of the same misreading agree with each other, which is why the decrypt test
+  is in the same file.
+- Measured on the JavaScript machine: 1 KB through `encrypt_ige` takes 0.65 seconds, about 8 KB/s. That is
+  fine for protocol messages and not for bulk data, and the next cut would be T-tables.
+- Still missing: no CBC, no CTR, no padding helper, and no constant-time claim.
+
 **the bytecode engine runs the builtins the interpreter runs**
 
 - The last merge made the value one type and left the builtin implementations in two. `vm.rs` kept its own
