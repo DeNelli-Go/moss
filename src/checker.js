@@ -66,6 +66,8 @@ const BUILTIN_TYPES = new Map([
   ["test", "fn(string, fn() -> any) -> nil"], ["assert_equal", "fn(any, any) -> nil"],
   ["assert_true", "fn(boolean) -> nil"],
   ["bytes_from_codes", "fn(list<number>) -> bytes"],
+  ["sha256", "fn(bytes) -> bytes"],
+  ["sha1", "fn(bytes) -> bytes"],
   ["bytes_codes", "fn(bytes) -> list<number>"],
   ["bytes_len", "fn(bytes) -> number"],
   ["bytes_slice", "fn(bytes, number, number) -> bytes"],

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Heap } from "./heap.js";
 
 export class RuntimeError extends Error {
@@ -248,6 +249,10 @@ export function createBuiltins(output, host = null, controls = null) {
     });
     return bytes;
   });
+
+  define("sha256", 1, (args, line) => new Uint8Array(createHash("sha256").update(bytesOf(args[0], line, "sha256()")).digest()));
+
+  define("sha1", 1, (args, line) => new Uint8Array(createHash("sha1").update(bytesOf(args[0], line, "sha1()")).digest()));
 
   define("bytes_codes", 1, (args, line) => [...bytesOf(args[0], line, "bytes_codes()")]);
 

@@ -1,0 +1,5 @@
+let abc = bytes_from_text("abc");
+
+print bytes_codes(sha256(abc));
+
+print bytes_codes(sha1(abc));
