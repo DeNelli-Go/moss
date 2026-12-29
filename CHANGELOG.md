@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+**one builtin table, and the Rust engine gets its bytes back**
+
+- The Rust engine kept three lists of builtin names: `BUILTINS` in `engine.rs`, which the engine dispatches
+  on, `is_builtin` and `builtin_name` in `vm.rs`, which the bytecode resolver read, and `builtin_types` in
+  `checker.rs`. They disagreed. The checker knew 38 of the 87 names, so `bytes_from_codes` and 48 others
+  were reported as `undefined name` by a program that the engine could have run, and `builtin_name` ended
+  in `_ => "len"`, which would quietly turn an unknown name into `len` rather than say so.
+- Now there is one list. `BUILTINS` is the table, the resolver reads it through `builtin_name`, and the
+  checker fills in any name it has no precise type for from the same table, so a builtin cannot exist in one
+  place and not another. The `_ => "len"` fallback is gone with the second list.
+- `test/rust-builtins.test.js` is the test that would have caught this: it reads the table, fails if any name
+  in it has no arm in `call_builtin`, and, when the Rust binary is built, runs `print type(NAME)` for every
+  name and fails if the engine cannot resolve it.
+- The Rust engine now has working bytes, and its `sha256` and `sha1` are reachable: `examples/hashes.moss`
+  prints both digests on both engines and CI compares them. That is what the previous entry said was
+  missing, and it was the resolver, not the hash code.
+- Still missing here: `rust/Cargo.lock` is not regenerated, because this machine has no Rust toolchain. It
+  gains the `sha2` and `sha1` entries on the next `cargo build`, and CI does not build with `--locked`.
+
 **sha256 and sha1 as host builtins on both engines**
 
 - `sha256(bytes)` and `sha1(bytes)` give the digest back as bytes, 32 octets and 20: `node:crypto` on the

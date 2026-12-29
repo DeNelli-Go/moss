@@ -660,15 +660,14 @@ contents. What bytes can do: hold any octet, slice, join, compare, count, conver
 base64 encode and decode, and travel over HTTP in both directions without being decoded as text. What
 they cannot do: `json_stringify` refuses them, because JSON has no bytes and a base64 string inside JSON
 is a decision the program should make itself; there is no streaming read or write of a bytes value to a
-file; and the Rust engine's byte support is partial, because its resolver and its engine keep two lists of
-builtin names that do not agree: `bytes_from_text`, `bytes_text`, `bytes_join`, `bytes_slice`, `base64_encode`,
-`base64_decode` and the file and hash builtins are all implemented in the engine and missing from the
-resolver's list, so a program that uses them is told the name is undefined.
+file; and a `for` loop does not walk a `bytes` value, so `bytes_codes(value)` comes first. The Rust engine
+had a worse version of that problem until the resolver was made to read the engine's own builtin table: a
+name implemented in the engine could be missing from the resolver's list and reported as undefined, which is
+what `bytes_from_codes` did.
 
 `sha256(value)` and `sha1(value)` take a `bytes` value and give the digest back as bytes, 32 octets and 20.
-They are host builtins: `node:crypto` on the JavaScript machine, and the `sha2` and `sha1` crates on the
-Rust one, where they are implemented but not yet reachable, for the reason given above about the resolver's
-list. `lib/sha256.moss` and `lib/sha1.moss` are the same two hashes written in moss, and
+They are host builtins on both engines: `node:crypto` on the JavaScript machine, and the `sha2` and `sha1`
+crates on the Rust one. `examples/hashes.moss` prints both digests and runs on both. `lib/sha256.moss` and `lib/sha1.moss` are the same two hashes written in moss, and
 they are kept as the reference the builtins are tested against, on the same vectors, so the two cannot
 drift apart: protocol code uses the moss versions because writing them is the exercise, and bulk hashing
 uses the builtin because no interpreter should hash a gigabyte in its own arithmetic.
