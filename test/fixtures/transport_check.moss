@@ -48,7 +48,7 @@ print hex(sealed["iv"]);
 
 let random = count(64, 11);
 
-let made = transport.obfuscated(random, 239, -2, []);
+let made = transport.obfuscated(random, transport.abridged_tag, -2, []);
 
 print hex(made["header"]);
 

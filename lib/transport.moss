@@ -1,11 +1,11 @@
 module transport;
 import "aes.moss" as aes;
 
-export let abridged_tag = 239;
+export let abridged_tag = 4025479151;
 
-export let intermediate_tag = 238;
+export let intermediate_tag = 4008636142;
 
-export let padded_tag = 221;
+export let padded_tag = 3722304989;
 
 export fn increment(block) {
   let out = slice(block, 0, len(block));
