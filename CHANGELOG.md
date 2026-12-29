@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**sha256 in moss itself**
+
+- `lib/sha256.moss`: the full hash over lists of octets, with `digest(bytes)`, `digest_bytes(value)` for a
+  `bytes` value, and the word helpers it is built from (`xor32`, `and32`, `not32`, `rotr`, `shr`) exported
+  so the next stage can reuse them. moss has no bitwise operators, so a word is a number and the exclusive
+  or goes through a 16x16 nibble table built at load; `and32` follows from `xor32` because
+  `a + b = xor(a, b) + 2 * and(a, b)`.
+- `test/fixtures/sha256_check.moss` with `test/sha256.test.js` checks the empty message, `abc`, the 56-byte
+  two-block message from FIPS 180-4, the padding boundaries at 55, 56 and 64 bytes, a 1000-byte pattern, and
+  the word helpers, all against `node:crypto`.
+- The round constants and the eight starting words are computed from the first 64 primes with integer roots
+  rather than typed from memory, so a mistyped digit is not a thing that can happen here.
+- Still missing: sha1, which the MTProto handshake also needs; and the cost is honest but real, since this
+  is arithmetic rather than word instructions. It is fine for the sizes the protocol hashes (a key exchange
+  and a 256-byte auth key) and it is not how a two-gigabyte file should be hashed, which is a separate
+  decision for the file stage.
+
 **Big integers, and a modular power that survives a 2048-bit prime**
 
 - `lib/bignum.moss` is arbitrary-precision integer arithmetic written in moss itself: a value is a list of
