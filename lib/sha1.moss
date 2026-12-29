@@ -1,0 +1,118 @@
+module sha1;
+import "sha256.moss" as words;
+
+let mask = 4294967296;
+
+let constants = [1518500249, 1859775393, 2400959708, 3395469782];
+
+let initial = [1732584193, 4023233417, 2562383102, 271733878, 3285377520];
+
+fn powers_of_two() {
+  let out = [];
+  let value = 1;
+  let index = 0;
+  while (index < 64) {
+    push(out, value);
+    value = value * 2;
+    index = index + 1;
+  }
+  return out;
+}
+
+let powers = powers_of_two();
+
+export fn rotl(value, bits) {
+  let low = value % powers[32 - bits];
+  return (low * powers[bits] + floor(value / powers[32 - bits])) % mask;
+}
+
+fn word_at(block, offset) {
+  return block[offset] * 16777216 + block[offset + 1] * 65536 + block[offset + 2] * 256 + block[offset + 3];
+}
+
+fn round_f(index, b, c, d) {
+  if (index < 20) {
+    return words.xor32(words.and32(b, c), words.and32(words.not32(b), d));
+  }
+  if (index < 40) {
+    return words.xor32(words.xor32(b, c), d);
+  }
+  if (index < 60) {
+    return words.xor32(words.xor32(words.and32(b, c), words.and32(b, d)), words.and32(c, d));
+  }
+  return words.xor32(words.xor32(b, c), d);
+}
+
+fn round_k(index) {
+  if (index < 20) {
+    return constants[0];
+  }
+  if (index < 40) {
+    return constants[1];
+  }
+  if (index < 60) {
+    return constants[2];
+  }
+  return constants[3];
+}
+
+fn compress(state, block) {
+  let schedule = [];
+  let index = 0;
+  while (index < 16) {
+    push(schedule, word_at(block, index * 4));
+    index = index + 1;
+  }
+  while (index < 80) {
+    let mixed = words.xor32(words.xor32(words.xor32(schedule[index - 3], schedule[index - 8]), schedule[index - 14]), schedule[index - 16]);
+    push(schedule, rotl(mixed, 1));
+    index = index + 1;
+  }
+  let a = state[0];
+  let b = state[1];
+  let c = state[2];
+  let d = state[3];
+  let e = state[4];
+  index = 0;
+  while (index < 80) {
+    let f = round_f(index, b, c, d);
+    let temp = (rotl(a, 5) + f + e + round_k(index) + schedule[index]) % mask;
+    e = d;
+    d = c;
+    c = rotl(b, 30);
+    b = a;
+    a = temp;
+    index = index + 1;
+  }
+  state[0] = (state[0] + a) % mask;
+  state[1] = (state[1] + b) % mask;
+  state[2] = (state[2] + c) % mask;
+  state[3] = (state[3] + d) % mask;
+  state[4] = (state[4] + e) % mask;
+  return state;
+}
+
+export fn digest(message) {
+  let state = [];
+  for (word in initial) {
+    push(state, word);
+  }
+  let padded = words.pad(message);
+  let offset = 0;
+  while (offset < len(padded)) {
+    state = compress(state, slice(padded, offset, offset + 64));
+    offset = offset + 64;
+  }
+  let out = [];
+  for (word in state) {
+    push(out, floor(word / 16777216) % 256);
+    push(out, floor(word / 65536) % 256);
+    push(out, floor(word / 256) % 256);
+    push(out, word % 256);
+  }
+  return out;
+}
+
+export fn digest_bytes(value) {
+  return digest(bytes_codes(value));
+}

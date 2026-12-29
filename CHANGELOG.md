@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**sha1 in moss itself**
+
+- `lib/sha1.moss`: `digest(bytes)` and `digest_bytes(value)`, with `rotl` exported. It reuses the word
+  helpers and the padding from `lib/sha256.moss` instead of repeating them, and picks the round function
+  and round constant by round number through `round_f` and `round_k`.
+- `test/fixtures/sha1_check.moss` with `test/sha1.test.js`: the empty message, `abc`, the 56-byte two-block
+  message from FIPS 180-4, the padding boundaries at 55, 56 and 64 bytes, a 1000-byte pattern, the `bytes`
+  wrapper and `rotl`, all against `node:crypto`.
+- The one rough edge, written down rather than hidden: the word helpers live in `lib/sha256.moss` and sha1
+  imports them, which is the wrong home for them. They move to a `lib/words.moss` of their own when the
+  next thing needs them.
+
 **sha256 in moss itself**
 
 - `lib/sha256.moss`: the full hash over lists of octets, with `digest(bytes)`, `digest_bytes(value)` for a
