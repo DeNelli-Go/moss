@@ -1,0 +1,98 @@
+import "../../lib/bignum.moss" as big;
+
+let digits = "0123456789abcdef";
+
+fn hex(octets) {
+  let out = "";
+  for (octet in octets) {
+    out = out + digits[floor(octet / 16)] + digits[octet % 16];
+  }
+  return out;
+}
+
+fn digit(character) {
+  let at = 0;
+  while (at < len(digits)) {
+    if (digits[at] == character) {
+      return at;
+    }
+    at = at + 1;
+  }
+  return 0;
+}
+
+fn from_hex(text) {
+  let out = [];
+  let index = 0;
+  while (index < len(text)) {
+    push(out, digit(text[index]) * 16 + digit(text[index + 1]));
+    index = index + 2;
+  }
+  return out;
+}
+
+fn bytes_of(size, seed) {
+  let out = [];
+  let index = 0;
+  while (index < size) {
+    push(out, (index * 7 + seed * 13 + 1) % 251);
+    index = index + 1;
+  }
+  let last = out[size - 1];
+  out[size - 1] = last - last % 2 + 1;
+  return out;
+}
+
+fn pow(base, exponent, modulus, size) {
+  let answer = big.modpow(big.from_number(base), big.from_number(exponent), big.from_number(modulus));
+  return hex(big.to_bytes(unwrap(answer), size));
+}
+
+fn pow_bytes(base, exponent, modulus, size) {
+  let answer = big.modpow(big.from_bytes(base), big.from_bytes(exponent), big.from_bytes(modulus));
+  return hex(big.to_bytes(unwrap(answer), size));
+}
+
+print pow(2, 10, 1001, 2);
+
+print pow(3, 5, 999, 2);
+
+print pow(7, 0, 13, 1);
+
+print pow(2, 127, 65537, 3);
+
+print pow(123456789, 65537, 2147483647, 4);
+
+print hex(big.to_bytes(big.from_bytes([0]), 4));
+
+print hex(big.to_bytes(big.from_bytes([1, 0, 0, 0]), 4));
+
+print hex(big.to_bytes(big.from_bytes([255, 255, 255, 255]), 4));
+
+print hex(big.to_bytes(big.from_bytes(from_hex("0102030405060708090a0b0c0d0e0f10")), 16));
+
+print hex(big.to_bytes(big.multiply(big.from_bytes(from_hex("0123456789abcdef")), big.from_bytes(from_hex("fedcba9876543210"))), 16));
+
+let small_modulus = from_hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffd");
+
+print pow_bytes(from_hex("05"), from_hex("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed"), small_modulus, 32);
+
+let wide_modulus = from_hex("fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffb");
+
+print pow_bytes(from_hex("05"), from_hex("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"), wide_modulus, 256);
+
+let group14 = from_hex("ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404ddef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7edee386bfb5a899fa5ae9f24117c4b1fe649286651ece45b3dc2007cb8a163bf0598da48361c55d39a69163fa8fd24cf5f83655d23dca3ad961c62f356208552bb9ed529077096966d670c354e4abc9804f1746c08ca18217c32905e462e36ce3be39e772c180e86039b2783a2ec07a28fb5c55df06f4c52c9de2bcbf6955817183995497cea956ae515d2261898fa051015728e5a8aacaa68ffffffffffffffff");
+
+print pow_bytes(from_hex("02"), from_hex("2b7e151628aed2a6abf7158809cf4f3c"), group14, 256);
+
+let even = big.modpow(big.from_number(2), big.from_number(10), big.from_number(1000));
+
+print error_of(even);
+
+for (size in [5, 8, 13, 20, 26, 32, 40]) {
+  let sweep_modulus = bytes_of(size, 2);
+  let sweep_exponent = bytes_of(size, 5);
+  let sweep_base = bytes_of(3, 7);
+  let sweep_answer = unwrap(big.modpow(big.from_bytes(sweep_base), big.from_bytes(sweep_exponent), big.from_bytes(sweep_modulus)));
+  print hex(big.to_bytes(sweep_answer, size));
+}

@@ -1,0 +1,15 @@
+import "../lib/bignum.moss" as big;
+
+let prime = big.from_number(2147483647);
+
+let answer = unwrap(big.modpow(big.from_number(2), big.from_number(1000), prime));
+
+print big.to_bytes(answer, 4);
+
+let wide = big.multiply(big.from_bytes([1, 0, 0, 0, 0, 0, 0, 0]), big.from_bytes([0, 0, 0, 0, 0, 0, 0, 1]));
+
+print big.to_bytes(wide, 16);
+
+let even = big.modpow(big.from_number(2), big.from_number(10), big.from_number(1000));
+
+print error_of(even);
