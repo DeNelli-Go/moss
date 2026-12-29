@@ -26,6 +26,9 @@ impl Checker {
         for (name, kind) in builtin_types() {
             globals.insert(name.to_string(), kind);
         }
+        for name in crate::builtins::BUILTINS {
+            globals.entry(name.to_string()).or_insert(Type::Any);
+        }
         Checker { scopes: vec![globals], returns: Vec::new(), line: 0, column: 0, file: String::new() }
     }
 

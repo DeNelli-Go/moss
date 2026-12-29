@@ -669,8 +669,8 @@ impl Machine {
                         return Ok(value);
                     }
                 }
-                if is_builtin(name) {
-                    return Ok(Value::Builtin(builtin_name(name)));
+                if let Some(found) = builtin_name(name) {
+                    return Ok(Value::Builtin(found));
                 }
                 Err(format!("undefined name {name}"))
             }
@@ -1109,57 +1109,8 @@ fn number_builtin(value: &Value, work: fn(f64) -> f64) -> Result<Value, String> 
     }
 }
 
-fn is_builtin(name: &str) -> bool {
-    matches!(
-        name,
-        "len" | "str" | "num" | "push" | "pop" | "keys" | "has" | "split" | "join" | "upper" | "lower"
-            | "trim" | "contains" | "abs" | "floor" | "ceil" | "round" | "sqrt" | "slice" | "sort"
-            | "reverse" | "sum" | "min" | "max" | "replace" | "clock" | "type" | "ok" | "err" | "is_ok"
-            | "is_err" | "unwrap" | "unwrap_or" | "error_of" | "parse_number" | "gc" | "heap_stats"
-    )
-}
-
-fn builtin_name(name: &str) -> &'static str {
-    match name {
-        "len" => "len",
-        "str" => "str",
-        "num" => "num",
-        "push" => "push",
-        "pop" => "pop",
-        "keys" => "keys",
-        "has" => "has",
-        "split" => "split",
-        "join" => "join",
-        "upper" => "upper",
-        "lower" => "lower",
-        "trim" => "trim",
-        "contains" => "contains",
-        "abs" => "abs",
-        "floor" => "floor",
-        "ceil" => "ceil",
-        "round" => "round",
-        "sqrt" => "sqrt",
-        "slice" => "slice",
-        "sort" => "sort",
-        "reverse" => "reverse",
-        "sum" => "sum",
-        "min" => "min",
-        "max" => "max",
-        "replace" => "replace",
-        "clock" => "clock",
-        "type" => "type",
-        "ok" => "ok",
-        "err" => "err",
-        "is_ok" => "is_ok",
-        "is_err" => "is_err",
-        "unwrap" => "unwrap",
-        "unwrap_or" => "unwrap_or",
-        "error_of" => "error_of",
-        "parse_number" => "parse_number",
-        "gc" => "gc",
-        "heap_stats" => "heap_stats",
-        _ => "len",
-    }
+fn builtin_name(name: &str) -> Option<&'static str> {
+    crate::builtins::BUILTINS.iter().find(|candidate| **candidate == name).copied()
 }
 
 fn truthy(value: &Value) -> bool {
