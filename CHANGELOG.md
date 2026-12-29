@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+**the mtproto transport, written off the spec**
+
+- `lib/transport.moss`: abridged framing in both length forms with the quick ack flag, intermediate, padded
+  intermediate, the little-endian length readers, AES-256-CTR built on `lib/aes.moss` that reports the counter
+  it finished on, and the obfuscated header: 56 random bytes with the protocol tag at offset 56 and the signed
+  DC id at 60, the reversed copy for the read direction, and the first 64 bytes encrypted with the counter
+  carried forward.
+- Three things came out of reading core.telegram.org/mtproto/mtproto-transports rather than remembering it:
+  only the key is hashed and the iv is the raw sixteen bytes at offset 40; a direct DC connection carries no
+  secret at all, since the secret is an MTProxy thing; and the abridged tag is `0xefefefef`, not the byte
+  `0xef` written into four bytes.
+- The last one cost a wrong merge attempt. I had the constant as a decimal that is not `0xefefefef`, which
+  encrypted four wrong bytes in the header, and comparing ciphertext against another implementation could not
+  say which side was wrong. `test/transport.test.js` now splits the two: ctr has its own test against node
+  across two blocks including the counter it finishes on, and the header test decrypts the header and checks
+  the plaintext the spec asks for, so a constant fault and a ctr fault can never be confused again.
+- Still missing: the socket. There is no `tcp_connect`, `tcp_send` or `tcp_recv` in the builtin table on
+  either engine, so nothing can talk to this transport yet.
+
 **a journal that a job can be resumed from**
 
 - `lib/journal.moss` is the durable spine of the bot. `create(...)` builds a job record with the source, the
