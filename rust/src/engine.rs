@@ -1128,7 +1128,7 @@ impl Machine {
             }
             "sha1" => {
                 let data = needs_bytes("sha1", args, 0, line)?;
-                Ok(Value::Bytes(Rc::new(sha2::Sha1::digest(&data[..]).to_vec())))
+                Ok(Value::Bytes(Rc::new(sha1::Sha1::digest(&data[..]).to_vec())))
             }
             "bytes_slice" => {
                 let data = needs_bytes("bytes_slice", args, 0, line)?;
