@@ -12,6 +12,7 @@ const table = readFileSync(join(root, "rust", "src", "builtins.rs"), "utf8").mat
 const source = readFileSync(join(root, "rust", "src", "engine.rs"), "utf8");
 const names = [...table[1].matchAll(/"([a-z0-9_]+)"/g)].map((hit) => hit[1]);
 const dispatch = source.slice(source.indexOf("fn call_builtin"), source.indexOf("fn url_of"));
+const syntax = new Set(["print"]);
 const arms = new Set([...dispatch.matchAll(/"([a-z0-9_]+)"\s*(?:\||=>)/g)].map((hit) => hit[1]));
 
 test("every name in the builtin table has an implementation", () => {
@@ -23,7 +24,7 @@ test("every name in the builtin table has an implementation", () => {
 test("every name in the builtin table resolves on the rust engine", { skip: built ? false : "no rust binary" }, () => {
   const directory = mkdtempSync(join(tmpdir(), "moss-builtins-"));
   const unresolved = [];
-  for (const name of names) {
+  for (const name of names.filter((candidate) => !syntax.has(candidate))) {
     const path = join(directory, `${name}.moss`);
     writeFileSync(path, `print type(${name});\n`);
     const result = spawnSync(binary, [path], { encoding: "utf8" });

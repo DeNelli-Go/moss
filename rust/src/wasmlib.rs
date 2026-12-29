@@ -1,6 +1,10 @@
 #[path = "ast.rs"]
 mod ast;
 mod builtins;
+mod json;
+mod bytecode;
+mod closure;
+mod value;
 #[path = "checker.rs"]
 mod checker;
 #[path = "lexer.rs"]

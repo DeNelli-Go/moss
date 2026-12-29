@@ -9,54 +9,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 
-#[derive(Clone)]
-pub enum Value {
-    Nil,
-    Number(f64),
-    Text(String),
-    Bool(bool),
-    List(Rc<RefCell<Vec<Value>>>),
-    Map(Rc<RefCell<MapValue>>),
-    Function(Rc<Function>),
-    Builtin(&'static str),
-}
-
-pub struct MapValue {
-    pub entries: Vec<(String, Value)>,
-    pub index: HashMap<String, usize>,
-}
-
-impl MapValue {
-    pub fn new() -> Self {
-        MapValue { entries: Vec::new(), index: HashMap::new() }
-    }
-
-    pub fn get(&self, key: &str) -> Option<Value> {
-        self.index.get(key).map(|at| self.entries[*at].1.clone())
-    }
-
-    pub fn set(&mut self, key: String, value: Value) {
-        match self.index.get(&key) {
-            Some(at) => self.entries[*at].1 = value,
-            None => {
-                self.index.insert(key.clone(), self.entries.len());
-                self.entries.push((key, value));
-            }
-        }
-    }
-
-    pub fn has(&self, key: &str) -> bool {
-        self.index.contains_key(key)
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn keys(&self) -> Vec<String> {
-        self.entries.iter().map(|(key, _)| key.clone()).collect()
-    }
-}
+use crate::value::{Callable, MapValue, Value};
 
 pub struct Function {
     pub name: String,
@@ -93,7 +46,11 @@ impl fmt::Display for Value {
                     .collect();
                 write!(formatter, "{{{}}}", rendered.join(", "))
             }
-            Value::Function(function) => write!(formatter, "<fn {}>", function.name),
+            Value::Function(callable) => match &**callable {
+                Callable::Compiled(function) => write!(formatter, "<fn {}>", function.name),
+                Callable::Interpreted(_) => write!(formatter, "<fn>"),
+            },
+            Value::Bytes(data) => write!(formatter, "<bytes {}>", data.len()),
             Value::Builtin(name) => write!(formatter, "<fn {name}>"),
         }
     }
@@ -167,7 +124,7 @@ fn mark_value(value: &Value, marked: &mut Vec<usize>, ids: &HashMap<usize, usize
     let address = match value {
         Value::List(items) => Rc::as_ptr(items) as *const u8 as usize,
         Value::Map(entries) => Rc::as_ptr(entries) as *const u8 as usize,
-        Value::Function(function) => Rc::as_ptr(function) as *const u8 as usize,
+        Value::Function(callable) => Rc::as_ptr(callable) as *const u8 as usize,
         _ => return,
     };
     let Some(id) = ids.get(&address).copied() else { return };
@@ -186,7 +143,10 @@ fn mark_value(value: &Value, marked: &mut Vec<usize>, ids: &HashMap<usize, usize
                 mark_value(item, marked, ids);
             }
         }
-        Value::Function(function) => mark_env(&function.closure, marked, ids),
+        Value::Function(callable) => match &**callable {
+                Callable::Compiled(function) => mark_env(&function.closure, marked, ids),
+                Callable::Interpreted(_) => {}
+            },
         _ => {}
     }
 }
@@ -410,7 +370,7 @@ impl Machine {
                             table: self.table.clone(),
                             file: self.current_file.clone(),
                         };
-                        let value = Value::Function(Rc::new(function));
+                        let value = Value::Function(Rc::new(Callable::Compiled(Rc::new(function))));
                         if let Some(slot) = self.slot_of(*id) {
                             Env::define(&scope, slot.index, value.clone());
                         }
@@ -531,7 +491,7 @@ impl Machine {
                     file: self.current_file.clone(),
                 };
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
-                Env::define(&scope, index, Value::Function(Rc::new(function)));
+                Env::define(&scope, index, Value::Function(Rc::new(Callable::Compiled(Rc::new(function)))));
                 Ok(Flow::Normal)
             }
             Stmt::Print(expression) => {
@@ -571,7 +531,7 @@ impl Machine {
                 let value = self.evaluate(iterable, scope.clone())?;
                 let items: Vec<Value> = match value {
                     Value::List(items) => items.borrow().clone(),
-                    Value::Text(text) => text.chars().map(|character| Value::Text(character.to_string())).collect(),
+                    Value::Text(text) => text.chars().map(|character| Value::Text(Rc::new(character.to_string()))).collect(),
                     other => return Err(format!("cannot loop over a {other}")),
                 };
                 let inner = Env::new(Some(scope.clone()));
@@ -612,7 +572,7 @@ impl Machine {
                     file: self.current_file.clone(),
                 };
                 let index = self.slot_of(*id).map(|slot| slot.index).ok_or_else(|| format!("cannot bind {name}"))?;
-                Env::define(&scope, index, Value::Function(Rc::new(function)));
+                Env::define(&scope, index, Value::Function(Rc::new(Callable::Compiled(Rc::new(function)))));
                 Ok(Flow::Normal)
             }
             Stmt::Import { path, alias, id } => {
@@ -660,7 +620,7 @@ impl Machine {
     fn evaluate(&mut self, expression: &Expr, scope: Rc<RefCell<Env>>) -> Result<Value, String> {
         match expression {
             Expr::Number(value) => Ok(Value::Number(*value)),
-            Expr::Text(text) => Ok(Value::Text(text.clone())),
+            Expr::Text(text) => Ok(Value::Text(Rc::new(text.clone()))),
             Expr::Bool(value) => Ok(Value::Bool(*value)),
             Expr::Nil => Ok(Value::Nil),
             Expr::Name { name, id } => {
@@ -715,7 +675,7 @@ impl Machine {
                     table: self.table.clone(),
                     file: self.current_file.clone(),
                 };
-                Ok(Value::Function(Rc::new(function)))
+                Ok(Value::Function(Rc::new(Callable::Compiled(Rc::new(function)))))
             }
             Expr::Range { from, to } => {
                 let start = match self.evaluate(from, scope.clone())? {
@@ -831,7 +791,11 @@ impl Machine {
     fn call(&mut self, target: Value, args: Vec<Value>) -> Result<Value, String> {
         match target {
             Value::Builtin(name) => self.builtin(name, args),
-            Value::Function(function) => {
+            Value::Function(callable) => {
+                let function = match &*callable {
+                    Callable::Compiled(function) => function.clone(),
+                    Callable::Interpreted(_) => return Err("this engine cannot call a closure from the other engine".to_string()),
+                };
                 if args.len() != function.params.len() {
                     return Err(format!("{} takes {} argument(s) and got {}", function.name, function.params.len(), args.len()));
                 }
@@ -865,7 +829,7 @@ impl Machine {
                 Value::Map(entries) => Ok(Value::Number(entries.borrow().len() as f64)),
                 other => Err(format!("len() cannot measure a {other}")),
             },
-            "str" => Ok(Value::Text(args[0].to_string())),
+            "str" => Ok(Value::Text(Rc::new(args[0].to_string()))),
             "num" => match &args[0] {
                 Value::Number(number) => Ok(Value::Number(*number)),
                 Value::Text(text) => text
@@ -888,7 +852,7 @@ impl Machine {
             },
             "keys" => match &args[0] {
                 Value::Map(entries) => {
-                    let names: Vec<Value> = entries.borrow().keys().into_iter().map(Value::Text).collect();
+                    let names: Vec<Value> = entries.borrow().keys().into_iter().map(|name| Value::Text(Rc::new(name))).collect();
                     Ok(self.track_list(names))
                 }
                 other => Err(format!("keys() needs a map, got a {other}")),
@@ -899,11 +863,11 @@ impl Machine {
             },
             "split" => match (&args[0], &args[1]) {
                 (Value::Text(text), Value::Text(separator)) if separator.is_empty() => {
-                    let parts: Vec<Value> = text.chars().map(|character| Value::Text(character.to_string())).collect();
+                    let parts: Vec<Value> = text.chars().map(|character| Value::Text(Rc::new(character.to_string()))).collect();
                     Ok(self.track_list(parts))
                 }
                 (Value::Text(text), Value::Text(separator)) => {
-                    let parts: Vec<Value> = text.split(separator.as_str()).map(|part| Value::Text(part.to_string())).collect();
+                    let parts: Vec<Value> = text.split(separator.as_str()).map(|part| Value::Text(Rc::new(part.to_string()))).collect();
                     Ok(self.track_list(parts))
                 }
                 _ => Err("split() needs two pieces of text".to_string()),
@@ -911,20 +875,20 @@ impl Machine {
             "join" => match (&args[0], &args[1]) {
                 (Value::List(items), Value::Text(separator)) => {
                     let parts: Vec<String> = items.borrow().iter().map(|item| item.to_string()).collect();
-                    Ok(Value::Text(parts.join(separator)))
+                    Ok(Value::Text(Rc::new(parts.join(separator))))
                 }
                 _ => Err("join() needs a list and a piece of text".to_string()),
             },
             "upper" => match &args[0] {
-                Value::Text(text) => Ok(Value::Text(text.to_uppercase())),
+                Value::Text(text) => Ok(Value::Text(Rc::new(text.to_uppercase()))),
                 other => Err(format!("upper() needs text, got a {other}")),
             },
             "lower" => match &args[0] {
-                Value::Text(text) => Ok(Value::Text(text.to_lowercase())),
+                Value::Text(text) => Ok(Value::Text(Rc::new(text.to_lowercase()))),
                 other => Err(format!("lower() needs text, got a {other}")),
             },
             "trim" => match &args[0] {
-                Value::Text(text) => Ok(Value::Text(text.trim().to_string())),
+                Value::Text(text) => Ok(Value::Text(Rc::new(text.trim().to_string()))),
                 other => Err(format!("trim() needs text, got a {other}")),
             },
             "contains" => match (&args[0], &args[1]) {
@@ -939,7 +903,7 @@ impl Machine {
                     let characters: Vec<char> = text.chars().collect();
                     let start = (*from as usize).min(characters.len());
                     let end = (*to as usize).min(characters.len());
-                    Ok(Value::Text(characters[start..end.max(start)].iter().collect()))
+                    Ok(Value::Text(Rc::new(characters[start..end.max(start)].iter().collect())))
                 }
                 (Value::List(items), Value::Number(from), Value::Number(to)) => {
                     let items = items.borrow();
@@ -968,7 +932,7 @@ impl Machine {
                     copy.reverse();
                     Ok(self.track_list(copy))
                 }
-                Value::Text(text) => Ok(Value::Text(text.chars().rev().collect())),
+                Value::Text(text) => Ok(Value::Text(Rc::new(text.chars().rev().collect()))),
                 other => Err(format!("reverse() needs a list or text, got a {other}")),
             },
             "sum" => match &args[0] {
@@ -987,7 +951,7 @@ impl Machine {
             "min" => compare_pair(&args, true),
             "max" => compare_pair(&args, false),
             "replace" => match (&args[0], &args[1], &args[2]) {
-                (Value::Text(text), Value::Text(from), Value::Text(to)) => Ok(Value::Text(text.replace(from.as_str(), to))),
+                (Value::Text(text), Value::Text(from), Value::Text(to)) => Ok(Value::Text(Rc::new(text.replace(from.as_str(), to)))),
                 _ => Err("replace() needs three pieces of text".to_string()),
             },
             "ok" => Ok(self.result_value(true, args[0].clone())),
@@ -1038,14 +1002,14 @@ impl Machine {
                 Value::Text(text) => {
                     let clean = text.trim();
                     if clean.is_empty() {
-                        return Ok(self.result_value(false, Value::Text("there is no number here".to_string())));
+                        return Ok(self.result_value(false, Value::Text(Rc::new("there is no number here".to_string()))));
                     }
                     match clean.parse::<f64>() {
                         Ok(number) => Ok(self.result_value(true, Value::Number(number))),
-                        Err(_) => Ok(self.result_value(false, Value::Text(format!("{text:?} is not a number")))),
+                        Err(_) => Ok(self.result_value(false, Value::Text(Rc::new(format!("{text:?} is not a number"))))),
                     }
                 }
-                other => Ok(self.result_value(false, Value::Text(format!("cannot read a {other} as a number")))),
+                other => Ok(self.result_value(false, Value::Text(Rc::new(format!("cannot read a {other} as a number"))))),
             },
             "gc" => {
                 let scope = self.globals.clone();
@@ -1066,7 +1030,7 @@ impl Machine {
                     .unwrap_or(0.0);
                 Ok(Value::Number(now))
             }
-            "type" => Ok(Value::Text(match &args[0] {
+            "type" => Ok(Value::Text(Rc::new(match &args[0] {
                 Value::Nil => "nil".to_string(),
                 Value::Number(_) => "number".to_string(),
                 Value::Text(_) => "string".to_string(),
@@ -1074,7 +1038,8 @@ impl Machine {
                 Value::List(_) => "list".to_string(),
                 Value::Map(_) => "map".to_string(),
                 Value::Function(_) | Value::Builtin(_) => "function".to_string(),
-            })),
+                Value::Bytes(_) => "bytes".to_string(),
+            }))),
             "abs" => number_builtin(&args[0], f64::abs),
             "floor" => number_builtin(&args[0], f64::floor),
             "ceil" => number_builtin(&args[0], f64::ceil),
@@ -1137,7 +1102,7 @@ fn index_get(object: Value, index: Value) -> Result<Value, String> {
             if at >= characters.len() {
                 return Err(format!("index {at} is outside a string of {}", characters.len()));
             }
-            Ok(Value::Text(characters[at].to_string()))
+            Ok(Value::Text(Rc::new(characters[at].to_string())))
         }
         (Value::Map(entries), _) => Ok(entries.borrow().get(&index.to_string()).unwrap_or(Value::Nil)),
         _ => Err("cannot index that".to_string()),
@@ -1150,9 +1115,9 @@ fn binary(op: &str, left: Value, right: Value) -> Result<Value, String> {
         "!=" => Ok(Value::Bool(!equal(&left, &right))),
         "+" => match (&left, &right) {
             (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
-            (Value::Text(a), Value::Text(b)) => Ok(Value::Text(format!("{a}{b}"))),
-            (Value::Text(a), other) => Ok(Value::Text(format!("{a}{other}"))),
-            (other, Value::Text(b)) => Ok(Value::Text(format!("{other}{b}"))),
+            (Value::Text(a), Value::Text(b)) => Ok(Value::Text(Rc::new(format!("{a}{b}")))),
+            (Value::Text(a), other) => Ok(Value::Text(Rc::new(format!("{a}{other}")))),
+            (other, Value::Text(b)) => Ok(Value::Text(Rc::new(format!("{other}{b}")))),
             (Value::List(a), Value::List(b)) => {
                 let mut items = a.borrow().clone();
                 items.extend(b.borrow().iter().cloned());

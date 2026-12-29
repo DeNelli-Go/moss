@@ -4,105 +4,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use sha2::Digest;
 
-pub type EnvRef = Rc<RefCell<Env>>;
-
-pub struct Env {
-    vars: HashMap<String, Value>,
-    parent: Option<EnvRef>,
-}
-
-impl Env {
-    fn new(parent: Option<EnvRef>) -> EnvRef {
-        Rc::new(RefCell::new(Env { vars: HashMap::new(), parent }))
-    }
-
-    fn define(env: &EnvRef, name: &str, value: Value) {
-        env.borrow_mut().vars.insert(name.to_string(), value);
-    }
-
-    fn find(env: &EnvRef, name: &str) -> Option<EnvRef> {
-        let mut current = Some(env.clone());
-        while let Some(scope) = current {
-            if scope.borrow().vars.contains_key(name) {
-                return Some(scope);
-            }
-            current = scope.borrow().parent.clone();
-        }
-        None
-    }
-
-    fn get(env: &EnvRef, name: &str, line: u32) -> Result<Value, String> {
-        match Env::find(env, name) {
-            Some(scope) => Ok(scope.borrow().vars.get(name).cloned().unwrap_or(Value::Nil)),
-            None => Err(format!("undefined name {name} at line {line}")),
-        }
-    }
-
-    fn set(env: &EnvRef, name: &str, value: Value, line: u32) -> Result<(), String> {
-        match Env::find(env, name) {
-            Some(scope) => {
-                scope.borrow_mut().vars.insert(name.to_string(), value);
-                Ok(())
-            }
-            None => Err(format!("cannot assign to undefined name {name} at line {line}")),
-        }
-    }
-}
-
-#[derive(Clone)]
-pub enum Value {
-    Nil,
-    Bool(bool),
-    Number(f64),
-    Text(Rc<String>),
-    Bytes(Rc<Vec<u8>>),
-    List(Rc<RefCell<Vec<Value>>>),
-    Map(Rc<RefCell<MapValue>>),
-    Function(Rc<Closure>),
-    Builtin(&'static str),
-}
-
-pub struct Closure {
-    pub proto: Rc<Function>,
-    pub env: EnvRef,
-}
-
-pub struct MapValue {
-    pub entries: Vec<(String, Value)>,
-    index: HashMap<String, usize>,
-}
-
-impl MapValue {
-    pub fn new() -> MapValue {
-        MapValue { entries: Vec::new(), index: HashMap::new() }
-    }
-
-    pub fn get(&self, key: &str) -> Option<Value> {
-        self.index.get(key).map(|at| self.entries[*at].1.clone())
-    }
-
-    pub fn set(&mut self, key: String, value: Value) {
-        match self.index.get(&key) {
-            Some(at) => self.entries[*at].1 = value,
-            None => {
-                self.index.insert(key.clone(), self.entries.len());
-                self.entries.push((key, value));
-            }
-        }
-    }
-
-    pub fn has(&self, key: &str) -> bool {
-        self.index.contains_key(key)
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn keys(&self) -> Vec<String> {
-        self.entries.iter().map(|(key, _)| key.clone()).collect()
-    }
-}
+use crate::closure::{Closure, Env, EnvRef};
+use crate::value::{Callable, MapValue, Value};
 
 pub fn text(value: &str) -> Value {
     Value::Text(Rc::new(value.to_string()))
@@ -174,7 +77,10 @@ pub fn format_value(value: &Value) -> String {
                 .collect();
             format!("{{{}}}", inside.join(", "))
         }
-        Value::Function(closure) => format!("<fn {}>", closure.proto.name),
+        Value::Function(callable) => match &**callable {
+            Callable::Interpreted(closure) => format!("<fn {}>", closure.proto.name),
+            Callable::Compiled(_) => "<fn>".to_string(),
+        },
         Value::Builtin(name) => format!("<fn {name}>"),
     }
 }
@@ -463,7 +369,7 @@ impl Machine {
                 }
                 Op::Closure => match Machine::constant(&constants, operand, line)? {
                     Constant::Function(proto) => {
-                        state.stack.push(Value::Function(Rc::new(Closure { proto: proto.clone(), env: state.env.clone() })));
+                        state.stack.push(Value::Function(Rc::new(Callable::Interpreted(Rc::new(Closure { proto: proto.clone(), env: state.env.clone() })))));
                     }
                     _ => return Err(format!("closure {operand} is not a function at line {line}")),
                 },
@@ -479,7 +385,11 @@ impl Machine {
                             let answer = self.call_builtin(name, &args, line)?;
                             state.stack.push(answer);
                         }
-                        Value::Function(closure) => {
+                        Value::Function(callable) => {
+                            let closure = match &*callable {
+                                Callable::Interpreted(closure) => closure.clone(),
+                                Callable::Compiled(_) => return Err(format!("this engine cannot call a closure from the other engine at line {line}")),
+                            };
                             if args.len() != closure.proto.arity {
                                 return Err(format!(
                                     "{} takes {} argument(s) and got {} at line {line}",
@@ -1479,6 +1389,10 @@ pub fn serve_main(text: &str, argv: Vec<String>, workers: usize) -> Result<(), S
     }
     let scheme = if tls.is_some() { "https" } else { "http" };
     println!("moss: listening on {scheme}://localhost:{port} with {count} worker(s)");
+    let handler = match &*handler {
+        Callable::Interpreted(closure) => closure.clone(),
+        Callable::Compiled(_) => return Err("this engine cannot serve a closure from the other engine".to_string()),
+    };
     serve_connections(listener, &mut machine, handler, program.constants.clone(), tls);
     Ok(())
 }
@@ -1499,7 +1413,10 @@ fn worker_machine(text: &str) -> Result<(Machine, Rc<Closure>, Rc<Vec<Constant>>
         None => return Err("this program never called serve(), so there is nothing to listen on".to_string()),
     };
     match handler {
-        Value::Function(closure) => Ok((machine, closure, program.constants.clone())),
+        Value::Function(callable) => match &*callable {
+            Callable::Interpreted(closure) => Ok((machine, closure.clone(), program.constants.clone())),
+            Callable::Compiled(_) => Err("this engine cannot serve a closure from the other engine".to_string()),
+        },
         _ => Err("serve() needs a handler function".to_string()),
     }
 }
