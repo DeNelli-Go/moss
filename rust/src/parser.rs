@@ -5,6 +5,7 @@ use crate::types::Type;
 pub struct Parser {
     tokens: Vec<TokenAt>,
     at: usize,
+    #[allow(dead_code)]
     pub line: usize,
     next_id: usize,
     file: String,

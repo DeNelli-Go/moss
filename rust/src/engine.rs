@@ -107,6 +107,7 @@ pub fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
+#[allow(dead_code)]
 pub fn deep_equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::List(one), Value::List(two)) => {
@@ -159,6 +160,7 @@ pub struct Machine {
     pub serving: bool,
 }
 
+#[allow(dead_code)]
 pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
     let (output, failure) = run_with_argv(program, max_steps, Vec::new());
     match failure {
