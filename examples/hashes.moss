@@ -1,4 +1,4 @@
-let abc = bytes_from_text("abc");
+let abc = bytes_from_codes([97, 98, 99]);
 
 print bytes_codes(sha256(abc));
 

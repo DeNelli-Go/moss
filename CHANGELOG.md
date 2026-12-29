@@ -14,10 +14,11 @@
   library side by side on the same six inputs, empty, `abc` and the padding boundaries at 55, 56, 64 and
   1000 bytes, and holds both to `node:crypto`. A builtin that drifted from `lib/sha256.moss` fails a test
   rather than being noticed later. `examples/hashes.moss` prints both digests and runs on both engines.
-- The README said the Rust engine had no bytes. It has: `bytes_from_codes`, `bytes_codes`, `bytes_slice`,
-  `bytes_join`, `bytes_from_text`, `bytes_text` and base64 are all in its builtin table, and the examples
-  that use them run on both engines in CI. The sentence was stale and now says what is actually missing,
-  which is a streaming read or write of a bytes value to a file.
+- Found on the way, and written down rather than fixed here: the Rust engine keeps two lists of builtin
+  names, `BUILTINS` in `engine.rs` and `is_builtin` in `vm.rs`, and they disagree. Names implemented in the
+  engine are missing from the resolver's list, so `bytes_from_text` and its neighbours are reported as
+  undefined on the Rust engine even though the code is there. The README now says so. Making the two lists
+  one is its own change.
 - Still missing here: `rust/Cargo.lock` is not regenerated, because this machine has no Rust toolchain, so
   the lock gains the `sha2` entry on the next `cargo build`. CI does not build with `--locked`, so nothing
   breaks in the meantime.
