@@ -13,12 +13,14 @@
 - `test/fixtures/hash_builtin_check.moss` with `test/hash-builtin.test.js` runs the builtin and the moss
   library side by side on the same six inputs, empty, `abc` and the padding boundaries at 55, 56, 64 and
   1000 bytes, and holds both to `node:crypto`. A builtin that drifted from `lib/sha256.moss` fails a test
-  rather than being noticed later. `examples/hashes.moss` prints both digests and runs on both engines.
+  rather than being noticed later. The example that printed both digests on both engines is gone again: it
+  needed `bytes_from_codes` on the Rust engine, and that name is not reachable there, which is the next point.
 - Found on the way, and written down rather than fixed here: the Rust engine keeps two lists of builtin
   names, `BUILTINS` in `engine.rs` and `is_builtin` in `vm.rs`, and they disagree. Names implemented in the
   engine are missing from the resolver's list, so `bytes_from_text` and its neighbours are reported as
   undefined on the Rust engine even though the code is there. The README now says so. Making the two lists
-  one is its own change.
+  one is its own change, and it is the one that makes the Rust engine's `sha256` and `sha1` reachable at all:
+  they are implemented and compiled, and no moss program can call them until the resolver knows the names.
 - Still missing here: `rust/Cargo.lock` is not regenerated, because this machine has no Rust toolchain, so
   the lock gains the `sha2` entry on the next `cargo build`. CI does not build with `--locked`, so nothing
   breaks in the meantime.
