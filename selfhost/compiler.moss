@@ -282,7 +282,12 @@ fn compile_function(k, node, name) -> result<any> {
   let saved_loops = k.loops;
   k.code = [];
   k.lines = [];
-  k.scopes = [{ names: {}, parent: nil }];
+  let scopes = [];
+  for (scope in saved_scopes) {
+    push(scopes, scope);
+  }
+  push(scopes, { names: {}, parent: nil });
+  k.scopes = scopes;
   k.loops = [];
   for (parameter in node.params) {
     declare(k, parameter);
