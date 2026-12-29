@@ -1,0 +1,24 @@
+import "../../lib/journal.moss" as journal;
+
+let directory = "/tmp/moss-journal-check";
+
+let existing = journal.load(directory, "kept");
+
+let job = [];
+
+if (is_ok(existing)) {
+  job = unwrap(existing);
+} else {
+  job = journal.create("kept", "/tmp/source.mkv", "holiday clip.mkv", "[Nelli] ", " 1080p", "/tmp/thumb.jpg", 2500, 1000, "chat1", "user1");
+  job = journal.plan(job);
+  unwrap(journal.save(directory, job));
+  job = unwrap(journal.load(directory, "kept"));
+}
+
+print job["name"];
+
+print job["thumbnail"];
+
+print str(len(job["parts"]));
+
+print str(unwrap(journal.next_part(job)));

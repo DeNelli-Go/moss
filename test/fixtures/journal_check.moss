@@ -1,0 +1,82 @@
+import "../../lib/journal.moss" as journal;
+
+fn hex(bytes) {
+  let digits = "0123456789abcdef";
+  let out = "";
+  for (byte in bytes) {
+    out = out + digits[floor(byte / 16)] + digits[byte % 16];
+  }
+  return out;
+}
+
+let directory = "/tmp/moss-journal-check";
+
+let job = journal.create("job1", "/tmp/source.mkv", "holiday clip.mkv", "[Nelli] ", " 1080p", "/tmp/thumb.jpg", 2500, 1000, "chat1", "user1");
+
+print job["name"];
+
+print str(len(job["parts"]));
+
+job = journal.plan(job);
+
+print str(len(job["parts"]));
+
+print str(job["parts"][2]["offset"]);
+
+print str(job["parts"][2]["length"]);
+
+let saved = journal.save(directory, job);
+
+print str(is_ok(saved));
+
+let loaded = unwrap(journal.load(directory, "job1"));
+
+print loaded["name"];
+
+print loaded["thumbnail"];
+
+print str(len(loaded["parts"]));
+
+let next = unwrap(journal.next_part(loaded));
+
+print str(next);
+
+let after = unwrap(journal.mark_sent(loaded, 0, "message-7", hex([1, 2, 3])));
+
+print str(journal.sent_count(after));
+
+print str(unwrap(journal.next_part(after)));
+
+print str(journal.finished(after));
+
+let again = unwrap(journal.load(directory, "job1"));
+
+print again["name"];
+
+let stray = write_file(directory + "/job2.json.tmp", "half written");
+
+print str(is_ok(stray));
+
+let names = journal.list(directory);
+
+print str(len(names));
+
+print names[0];
+
+print str(is_ok(journal.remove(directory, "job1")));
+
+print str(len(journal.list(directory)));
+
+let missing = journal.load(directory, "job1");
+
+print str(is_err(missing));
+
+print error_of(missing);
+
+let bad = journal.part(loaded, 9);
+
+print str(is_err(bad));
+
+print str(journal.named("no extension", "pre-", "-post"));
+
+print str(journal.named("two.dots.txt", "", ""));
