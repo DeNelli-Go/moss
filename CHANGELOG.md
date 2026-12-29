@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+**sha256 and sha1 as host builtins on both engines**
+
+- `sha256(bytes)` and `sha1(bytes)` give the digest back as bytes, 32 octets and 20: `node:crypto` on the
+  JavaScript machine and the `sha2` crate on the Rust engine, with signatures in the checker so typed code
+  can call them, and the same two signatures are in the self-hosted checker in `selfhost/checker.moss` so a
+  moss program that uses them checks the same on both sides. The split is deliberate and is the decision it was asked for: protocol crypto is written in
+  moss because writing it is the exercise, and bulk file hashing goes through the host primitive because no
+  interpreter should hash a gigabyte in its own arithmetic.
+- `test/fixtures/hash_builtin_check.moss` with `test/hash-builtin.test.js` runs the builtin and the moss
+  library side by side on the same six inputs, empty, `abc` and the padding boundaries at 55, 56, 64 and
+  1000 bytes, and holds both to `node:crypto`. A builtin that drifted from `lib/sha256.moss` fails a test
+  rather than being noticed later. The example that printed both digests on both engines is gone again: it
+  needed `bytes_from_codes` on the Rust engine, and that name is not reachable there, which is the next point.
+- Found on the way, and written down rather than fixed here: the Rust engine keeps two lists of builtin
+  names, `BUILTINS` in `engine.rs` and `is_builtin` in `vm.rs`, and they disagree. Names implemented in the
+  engine are missing from the resolver's list, so `bytes_from_text` and its neighbours are reported as
+  undefined on the Rust engine even though the code is there. The README now says so. Making the two lists
+  one is its own change, and it is the one that makes the Rust engine's `sha256` and `sha1` reachable at all:
+  they are implemented and compiled, and no moss program can call them until the resolver knows the names.
+- Still missing here: `rust/Cargo.lock` is not regenerated, because this machine has no Rust toolchain, so
+  the lock gains the `sha2` entry on the next `cargo build`. CI does not build with `--locked`, so nothing
+  breaks in the meantime.
+
 **sha1 in moss itself**
 
 - `lib/sha1.moss`: `digest(bytes)` and `digest_bytes(value)`, with `rotl` exported. It reuses the word

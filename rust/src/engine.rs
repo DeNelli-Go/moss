@@ -2,6 +2,7 @@ use crate::bytecode::{Constant, Function, Op};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use sha2::Digest;
 
 pub type EnvRef = Rc<RefCell<Env>>;
 
@@ -228,8 +229,9 @@ pub fn key_text(value: &Value) -> String {
     }
 }
 
-pub const BUILTINS: [&str; 85] = [
+pub const BUILTINS: [&str; 87] = [
     "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
+    "sha256", "sha1",
     "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
     "http_get_bytes", "http_post_bytes", "http_get_bytes_for", "http_post_bytes_for", "env", "parse_json", "read_file", "write_file", "append_file",
     "inflate", "deflate", "deflate_raw", "read_bytes", "write_bytes", "append_bytes", "args", "run",
@@ -1120,6 +1122,14 @@ impl Machine {
                 Ok(list(data.iter().map(|byte| Value::Number(*byte as f64)).collect()))
             }
             "bytes_len" => Ok(Value::Number(needs_bytes("bytes_len", args, 0, line)?.len() as f64)),
+            "sha256" => {
+                let data = needs_bytes("sha256", args, 0, line)?;
+                Ok(Value::Bytes(Rc::new(sha2::Sha256::digest(&data[..]).to_vec())))
+            }
+            "sha1" => {
+                let data = needs_bytes("sha1", args, 0, line)?;
+                Ok(Value::Bytes(Rc::new(sha1::Sha1::digest(&data[..]).to_vec())))
+            }
             "bytes_slice" => {
                 let data = needs_bytes("bytes_slice", args, 0, line)?;
                 let start = needs_number("bytes_slice", args, 1, line)?;

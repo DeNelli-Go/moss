@@ -1,0 +1,45 @@
+import "../../lib/sha256.moss" as reference;
+import "../../lib/sha1.moss" as reference1;
+
+let digits = "0123456789abcdef";
+
+fn hex(bytes) {
+  let out = "";
+  for (byte in bytes) {
+    out = out + digits[floor(byte / 16)] + digits[byte % 16];
+  }
+  return out;
+}
+
+fn pattern(size) {
+  let out = [];
+  let index = 0;
+  while (index < size) {
+    push(out, index % 256);
+    index = index + 1;
+  }
+  return out;
+}
+
+fn check(input) {
+  print hex(bytes_codes(sha256(bytes_from_codes(input))));
+  print hex(reference.digest(input));
+  print hex(bytes_codes(sha1(bytes_from_codes(input))));
+  print hex(reference1.digest(input));
+}
+
+check([]);
+
+check([97, 98, 99]);
+
+check(pattern(55));
+
+check(pattern(56));
+
+check(pattern(64));
+
+check(pattern(1000));
+
+print str(bytes_len(sha256(bytes_from_text(""))));
+
+print str(bytes_len(sha1(bytes_from_text(""))));
