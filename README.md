@@ -211,8 +211,9 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Eight libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
-`validate.moss`, `result.moss`, `check.moss` (testing moss in moss) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+Ten libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
+`validate.moss`, `result.moss`, `check.moss` (testing moss in moss), `bignum.moss` (integers wider than a
+double), `telegram.moss` (a bot client) and `web.moss`, the framework: `router()`, `get()`, `post()`,
 `dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
 use them.
 
@@ -229,6 +230,21 @@ serve_routes(8080, routes);
 
 `dispatch` matches on method and path, calls the handler, and `respond` turns a missing route into a 404
 instead of a crash.
+
+`lib/bignum.moss` does exact arithmetic on integers wider than a double. A value is a list of 26-bit limbs,
+and `from_bytes`, `to_bytes`, `from_number`, `compare`, `add`, `subtract`, `multiply`, `shift_mod` and
+`modpow` work on it; `to_bytes` gives big-endian bytes.
+
+```
+import "lib/bignum.moss" as big;
+
+let prime = big.from_number(2147483647);
+let answer = big.modpow(big.from_number(2), big.from_number(1000), prime);
+print(big.to_bytes(unwrap(answer), 4));
+```
+
+`modpow` runs in Montgomery form and returns `ok(...)`, and it answers `err("modpow needs an odd modulus")`
+rather than guessing when the modulus is even. `examples/big_numbers.moss` is the runnable version.
 
 `use` needs a file system, so it works from the command line and not in the playground; the playground
 says so plainly instead of failing quietly.
@@ -764,6 +780,11 @@ code disagree, the code is right and the spec is the bug.
   a `map<any>`, so a typed function inside a package is not checked at the call site in another module.
   Branches that assign different types to the same variable settle to `any` rather than an error.
 - **Numbers are JavaScript doubles.** `0.1 + 0.2` is not `0.3`, and there are no integers.
+- **Big integers are exact but slow.** `lib/bignum.moss` is a plain 26-bit-limb Montgomery library: one
+  2048-bit modular exponentiation with a 256-bit exponent costs 8.5 seconds and 270 million steps on the
+  JavaScript machine, and with a full 2048-bit exponent 62 seconds and about 1.1 billion steps, past the
+  default budget. It is not constant-time either: the exponent is scanned bit by bit and the multiply is
+  data dependent, so it is a way to do the arithmetic, not a replacement for a hardened crypto library.
 - **Error handling is values plus `?`, nothing more.** No exceptions, no `try`, no exhaustiveness
   checking, and a runtime error still stops the program with a line number. `unwrap` on an error is a
   controlled crash, not a recoverable one.

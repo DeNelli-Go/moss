@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+**Big integers, and a modular power that survives a 2048-bit prime**
+
+- `lib/bignum.moss` is arbitrary-precision integer arithmetic written in moss itself: a value is a list of
+  26-bit limbs in base 2^26, and `from_bytes`, `to_bytes`, `from_number`, `compare`, `add`, `subtract`,
+  `multiply`, `shift_mod` and `modpow` are exact where a double would have dropped the low bits. `modpow`
+  works in Montgomery form and returns `ok(...)` for an odd modulus, `err("modpow needs an odd modulus")`
+  for an even one.
+- `test/fixtures/bignum_check.moss` and `test/bignum.test.js` hold it to a BigInt reference: a sweep of
+  sizes across the limb boundaries from 5 to 40 bytes, a 256-bit modulus with a 256-bit exponent, a
+  2048-bit modulus with a 256-bit exponent, and the 2048-bit MODP group from RFC 3526 section 3.
+- Two faults found and fixed while building it, both now covered by vectors: the exponent bit scan walked
+  the limbs from the most significant down but treated the first bit it pushed as the least significant bit
+  of the whole number, so any exponent wider than one limb used only its top limb (`7^67108864 mod
+  999999937` came out as `7`, and `7^999999936` as a wrong value instead of `1`); and the first 2048-bit
+  vector in the fixture carried a 251-byte modulus that had lost five bytes on the way in, which read as an
+  arithmetic fault until the vector itself was checked.
+- Measured on the JavaScript machine: a 2048-bit modulus raised to a 256-bit exponent takes 8.5 seconds and
+  270 million steps; the same modulus with a full 2048-bit exponent takes 62 seconds and about 1.1 billion
+  steps, so it needs a raised step budget. `examples/big_numbers.moss` runs it on both engines.
+- Still missing: no modular inverse, no constant-time guarantee (the exponent scan and the multiply both
+  leak timing), and no windowed exponentiation, which is the obvious next cut in cost.
+
 **A compile-time error says where it happened too**
 
 - Every compile-time message now names the file, the line and the column, on both engines and in the

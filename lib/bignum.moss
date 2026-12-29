@@ -1,0 +1,364 @@
+module bignum;
+
+let base = 67108864;
+
+export fn zero(limbs) {
+  let out = [];
+  let index = 0;
+  while (index < limbs) {
+    push(out, 0);
+    index = index + 1;
+  }
+  return out;
+}
+
+export fn trim(value) {
+  let out = value;
+  while (len(out) > 1 and out[len(out) - 1] == 0) {
+    out = slice(out, 0, len(out) - 1);
+  }
+  return out;
+}
+
+fn pad(value, limbs) {
+  let out = [];
+  let index = 0;
+  while (index < limbs) {
+    if (index < len(value)) {
+      push(out, value[index]);
+    } else {
+      push(out, 0);
+    }
+    index = index + 1;
+  }
+  return out;
+}
+
+fn small_multiply(value, factor) {
+  let out = [];
+  let carry = 0;
+  let index = 0;
+  while (index < len(value)) {
+    let total = value[index] * factor + carry;
+    push(out, total % base);
+    carry = floor(total / base);
+    index = index + 1;
+  }
+  while (carry > 0) {
+    push(out, carry % base);
+    carry = floor(carry / base);
+  }
+  return out;
+}
+
+fn small_add(value, amount) {
+  let out = value;
+  let carry = amount;
+  let index = 0;
+  while (carry > 0) {
+    if (index == len(out)) {
+      push(out, 0);
+    }
+    let total = out[index] + carry;
+    out[index] = total % base;
+    carry = floor(total / base);
+    index = index + 1;
+  }
+  return out;
+}
+
+export fn from_bytes(octets) {
+  let out = [0];
+  for (octet in octets) {
+    out = small_multiply(out, 256);
+    out = small_add(out, octet);
+  }
+  return trim(out);
+}
+
+export fn to_bytes(value, size) {
+  let octets = [];
+  let index = 0;
+  while (index < size) {
+    push(octets, 0);
+    index = index + 1;
+  }
+  let work = value;
+  let at = size - 1;
+  while (at >= 0) {
+    let rest = 0;
+    let position = len(work) - 1;
+    let next = [];
+    while (position >= 0) {
+      let total = rest * base + work[position];
+      push(next, 0);
+      next[len(next) - 1] = floor(total / 256);
+      rest = total % 256;
+      position = position - 1;
+    }
+    let flipped = [];
+    let index2 = len(next) - 1;
+    while (index2 >= 0) {
+      push(flipped, next[index2]);
+      index2 = index2 - 1;
+    }
+    work = trim(flipped);
+    octets[at] = rest;
+    at = at - 1;
+  }
+  return octets;
+}
+
+export fn from_number(value) {
+  let out = [];
+  let rest = value;
+  if (rest < 0) {
+    rest = -rest;
+  }
+  if (rest == 0) {
+    return [0];
+  }
+  while (rest > 0) {
+    push(out, rest % base);
+    rest = floor(rest / base);
+  }
+  return out;
+}
+
+export fn compare(left, right) {
+  let a = trim(left);
+  let b = trim(right);
+  if (len(a) != len(b)) {
+    if (len(a) > len(b)) {
+      return 1;
+    }
+    return -1;
+  }
+  let index = len(a) - 1;
+  while (index >= 0) {
+    if (a[index] != b[index]) {
+      if (a[index] > b[index]) {
+        return 1;
+      }
+      return -1;
+    }
+    index = index - 1;
+  }
+  return 0;
+}
+
+export fn add(left, right) {
+  let size = len(left);
+  if (len(right) > size) {
+    size = len(right);
+  }
+  let out = [];
+  let carry = 0;
+  let index = 0;
+  while (index < size) {
+    let a = 0;
+    if (index < len(left)) {
+      a = left[index];
+    }
+    let b = 0;
+    if (index < len(right)) {
+      b = right[index];
+    }
+    let total = a + b + carry;
+    push(out, total % base);
+    carry = floor(total / base);
+    index = index + 1;
+  }
+  if (carry > 0) {
+    push(out, carry);
+  }
+  return out;
+}
+
+fn subtract_limbs(left, right, limbs) {
+  let out = [];
+  let borrow = 0;
+  let index = 0;
+  while (index < limbs) {
+    let a = 0;
+    if (index < len(left)) {
+      a = left[index];
+    }
+    let b = 0;
+    if (index < len(right)) {
+      b = right[index];
+    }
+    let difference = a - b - borrow;
+    if (difference < 0) {
+      difference = difference + base;
+      borrow = 1;
+    } else {
+      borrow = 0;
+    }
+    push(out, difference);
+    index = index + 1;
+  }
+  return trim(out);
+}
+
+export fn subtract(left, right) {
+  return subtract_limbs(left, right, len(left));
+}
+
+export fn multiply(left, right) {
+  let out = [];
+  let index = 0;
+  while (index < len(left) + len(right)) {
+    push(out, 0);
+    index = index + 1;
+  }
+  index = 0;
+  while (index < len(left)) {
+    let a = left[index];
+    let carry = 0;
+    let other = 0;
+    while (other < len(right)) {
+      let at = index + other;
+      let total = out[at] + a * right[other] + carry;
+      out[at] = total % base;
+      carry = floor(total / base);
+      other = other + 1;
+    }
+    let top = index + len(right);
+    while (carry > 0) {
+      let total = out[top] + carry;
+      out[top] = total % base;
+      carry = floor(total / base);
+      top = top + 1;
+    }
+    index = index + 1;
+  }
+  return trim(out);
+}
+
+fn doubled(value, modulus) {
+  let out = [];
+  let carry = 0;
+  let index = 0;
+  while (index < len(value)) {
+    let total = value[index] * 2 + carry;
+    push(out, total % base);
+    carry = floor(total / base);
+    index = index + 1;
+  }
+  if (carry > 0) {
+    push(out, carry);
+  }
+  if (compare(out, modulus) >= 0) {
+    return subtract(out, modulus);
+  }
+  return out;
+}
+
+export fn shift_mod(value, bits, modulus) {
+  let out = trim(value);
+  let step = 0;
+  while (step < bits) {
+    out = doubled(out, modulus);
+    step = step + 1;
+  }
+  return out;
+}
+
+fn inverse_low(value) {
+  let guess = 1;
+  let step = 0;
+  while (step < 7) {
+    let product = value * guess % base;
+    guess = guess * (2 - product) % base;
+    if (guess < 0) {
+      guess = guess + base;
+    }
+    step = step + 1;
+  }
+  return guess;
+}
+
+fn montgomery_product(left, right, modulus, factor, limbs) {
+  let a = pad(trim(left), limbs);
+  let b = pad(trim(right), limbs);
+  let t = [];
+  let index = 0;
+  while (index < limbs + 2) {
+    push(t, 0);
+    index = index + 1;
+  }
+  index = 0;
+  while (index < limbs) {
+    let carry = 0;
+    let other = 0;
+    let bi = b[index];
+    while (other < limbs) {
+      let total = t[other] + a[other] * bi + carry;
+      t[other] = total % base;
+      carry = floor(total / base);
+      other = other + 1;
+    }
+    t[limbs] = t[limbs] + carry;
+    let m = t[0] * factor % base;
+    let first = t[0] + m * modulus[0];
+    carry = floor(first / base);
+    other = 1;
+    while (other < limbs) {
+      let total = t[other] + m * modulus[other] + carry;
+      t[other - 1] = total % base;
+      carry = floor(total / base);
+      other = other + 1;
+    }
+    let top = t[limbs] + carry;
+    t[limbs - 1] = top % base;
+    t[limbs] = floor(top / base);
+    index = index + 1;
+  }
+  let out = slice(t, 0, limbs);
+  if (t[limbs] > 0) {
+    return subtract_limbs(out, modulus, limbs);
+  }
+  if (compare(out, modulus) >= 0) {
+    return subtract_limbs(out, modulus, limbs);
+  }
+  return trim(out);
+}
+
+export fn modpow(base_value, exponent, modulus) {
+  let numbers = trim(modulus);
+  if (numbers[0] % 2 == 0) {
+    return err("modpow needs an odd modulus");
+  }
+  let limbs = len(numbers);
+  let factor = base - inverse_low(numbers[0]);
+  let one = from_number(1);
+  let r2 = shift_mod(one, limbs * 52, numbers);
+  let in_form = montgomery_product(trim(base_value), r2, numbers, factor, limbs);
+  let bits = [];
+  let index = 0;
+  while (index < len(exponent)) {
+    let value = exponent[index];
+    let step = 0;
+    while (step < 26) {
+      push(bits, value % 2);
+      value = floor(value / 2);
+      step = step + 1;
+    }
+    index = index + 1;
+  }
+  let top = len(bits) - 1;
+  while (top > 0 and bits[top] == 0) {
+    top = top - 1;
+  }
+  let result = montgomery_product(one, r2, numbers, factor, limbs);
+  let at = top;
+  while (at >= 0) {
+    result = montgomery_product(result, result, numbers, factor, limbs);
+    if (bits[at] == 1) {
+      result = montgomery_product(result, in_form, numbers, factor, limbs);
+    }
+    at = at - 1;
+  }
+  return ok(montgomery_product(result, one, numbers, factor, limbs));
+}
