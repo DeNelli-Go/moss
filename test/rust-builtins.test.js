@@ -42,3 +42,16 @@ test("the bytecode engine hands every builtin to the one implementation", () => 
   const hook = runtime.slice(at, runtime.indexOf("match name {", at));
   assert.match(hook, /BUILTIN_HOOK/, "the hook should be checked before any arm runs");
 });
+
+test("a builtin error names the line it happened on", { skip: built ? false : "no rust binary" }, () => {
+  const directory = mkdtempSync(join(tmpdir(), "moss-lines-"));
+  const path = join(directory, "line.moss");
+  writeFileSync(path, 'let first = 1;\nprint bytes_len("not bytes");\n');
+  const rust = spawnSync(binary, [path], { encoding: "utf8" });
+  const reference = spawnSync(process.execPath, [join(root, "bin", "moss.js"), path], { encoding: "utf8" });
+  const rustError = (rust.stderr || "").trim();
+  const referenceError = (reference.stderr || "").trim();
+  assert.doesNotMatch(rustError, /line 0/, "the engine should not report a builtin error at line 0");
+  assert.match(rustError, /:2:/, `the engine should name line 2, and said: ${rustError}`);
+  assert.match(referenceError, /:2:/, `the reference should name line 2, and said: ${referenceError}`);
+});

@@ -11,7 +11,7 @@ use std::rc::{Rc, Weak};
 
 use crate::value::{Callable, MapValue, Value};
 
-pub type BuiltinHook = fn(&str, &[Value], &mut Vec<String>) -> Result<Value, String>;
+pub type BuiltinHook = fn(&str, &[Value], u32, &mut Vec<String>) -> Result<Value, String>;
 
 pub static BUILTIN_HOOK: std::sync::OnceLock<BuiltinHook> = std::sync::OnceLock::new();
 
@@ -183,6 +183,7 @@ pub struct Machine {
     threshold: usize,
     pinned: Vec<Value>,
     collections: usize,
+    line: u32,
 }
 
 impl Machine {
@@ -204,6 +205,7 @@ impl Machine {
             threshold: 4000,
             pinned: Vec::new(),
             collections: 0,
+            line: 0,
         }
     }
 
@@ -364,6 +366,7 @@ impl Machine {
         let exports = Rc::new(RefCell::new(MapValue::new()));
         let running = (|| -> Result<(), String> {
             for statement in program.iter() {
+                self.line = statement.line as u32;
                 match &statement.kind {
                     Stmt::ExportFunction { name, id, params, body, .. } => {
                         let function = Function {
@@ -452,6 +455,7 @@ impl Machine {
 
     fn execute_block(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<(), String> {
         for statement in statements {
+            self.line = statement.line as u32;
             let flow = match self.execute(&statement.kind, scope.clone()) {
                 Ok(flow) => flow,
                 Err(error) => return Err(self.stamp(error, statement.line, statement.column)),
@@ -467,6 +471,10 @@ impl Machine {
         if error.starts_with('\u{1}') || has_position(&error) {
             return error;
         }
+        let error = match error.strip_suffix(&format!(" at line {line}")) {
+            Some(rest) => rest.to_string(),
+            None => error,
+        };
         if self.current_file.is_empty() {
             format!("{error} at {line}:{column}")
         } else {
@@ -609,6 +617,7 @@ impl Machine {
 
     fn run_in(&mut self, statements: &[Located], scope: Rc<RefCell<Env>>) -> Result<Flow, String> {
         for statement in statements {
+            self.line = statement.line as u32;
             let flow = match self.execute(&statement.kind, scope.clone()) {
                 Ok(flow) => flow,
                 Err(error) => return Err(self.stamp(error, statement.line, statement.column)),
@@ -827,7 +836,8 @@ impl Machine {
 
     fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
         if let Some(hook) = BUILTIN_HOOK.get() {
-            return hook(name, &args, &mut self.output);
+            let line = self.line;
+            return hook(name, &args, line, &mut self.output);
         }
 
         match name {

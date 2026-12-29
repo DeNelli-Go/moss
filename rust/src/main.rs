@@ -28,7 +28,7 @@ use std::process::ExitCode;
 
 fn install_builtin_hook() {
     vm::BUILTIN_HOOK
-        .set(|name, args, output| {
+        .set(|name, args, line, output| {
             let mut machine = engine::Machine {
                 output: Vec::new(),
                 steps: 0,
@@ -37,7 +37,7 @@ fn install_builtin_hook() {
                 serve_calls: Vec::new(),
                 serving: false,
             };
-            let value = machine.call_builtin(name, args, 0)?;
+            let value = machine.call_builtin(name, args, line)?;
             output.append(&mut machine.output);
             Ok(value)
         })
