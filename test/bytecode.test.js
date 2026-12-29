@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,9 +42,29 @@ const programs = () => [
     .filter((path) => unsupported(path) === null),
 ];
 
+const host = {
+  readFile: (path) => readFileSync(path, "utf8"),
+  writeFile: (path, text) => writeFileSync(path, text),
+  appendFile: (path, text) => appendFileSync(path, text),
+  readBytes: (path) => new Uint8Array(readFileSync(path)),
+  writeBytes: (path, data) => writeFileSync(path, data),
+  appendBytes: (path, data) => appendFileSync(path, data),
+  listDir: (path) => readdirSync(path).sort(),
+  makeDir: (path) => {
+    mkdirSync(path, { recursive: true });
+  },
+  removeFile: (path) => {
+    rmSync(path, { force: true });
+  },
+  renameFile: (from, to) => {
+    renameSync(from, to);
+  },
+  fileSize: (path) => statSync(path).size,
+};
+
 const reference = (file) => {
   const bytecode = compileModules(loadModules(file));
-  return run(bytecode, { maxSteps: 500_000_000 }).output.join("\n").trim();
+  return run(bytecode, { maxSteps: 500_000_000, ...host }).output.join("\n").trim();
 };
 
 test("the rust engine is built", { skip }, () => {

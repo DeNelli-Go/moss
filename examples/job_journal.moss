@@ -1,0 +1,25 @@
+import "../lib/journal.moss" as journal;
+
+let directory = "/tmp/moss-journal-example";
+
+let job = journal.create("demo", "/tmp/source.mkv", "holiday clip.mkv", "[Nelli] ", " 1080p", "/tmp/thumb.jpg", 2500, 1000, "chat1", "user1");
+
+job = journal.plan(job);
+
+print job["name"];
+
+print str(len(job["parts"]));
+
+print str(job["parts"][2]["offset"]);
+
+print str(job["parts"][2]["length"]);
+
+unwrap(journal.save(directory, job));
+
+let again = unwrap(journal.load(directory, "demo"));
+
+print again["name"];
+
+print str(unwrap(journal.next_part(again)));
+
+unwrap(journal.remove(directory, "demo"));

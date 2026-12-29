@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+**a journal that a job can be resumed from**
+
+- `lib/journal.moss` is the durable spine of the bot. `create(...)` builds a job record with the source, the
+  typed name, the prefix and suffix, the final name, the thumbnail, the size, the part size and the chat and
+  user it belongs to; `plan(job)` lays out the parts with their offsets and lengths; `mark_sent` and
+  `mark_failed` record what happened to each part with its hash, message id and attempt count; `next_part`
+  says where a resumed job continues. `save`, `load`, `list` and `remove` keep one JSON file per job.
+- A resume cannot produce a different name or thumbnail: the name is computed once at creation from the typed
+  name and the prefix and suffix, and stored in the record. A later change to the naming rule cannot rename a
+  job that is already in flight, which is the property the record exists for.
+- `save` writes to a temporary file and renames it, so a kill mid-write leaves the previous record intact.
+  `list` ignores anything that is not a `.json` file, so a half-written temporary file is never mistaken for
+  a job.
+- `test/journal.test.js` with two fixtures covers the whole thing: a job created, planned into three parts
+  with the offsets and lengths checked, saved, loaded, marked sent, resumed from the right part, listed,
+  removed, and read again from a second run to prove the name is stable across processes. `examples/job_journal.moss`
+  runs the same shape on both engines, which meant teaching `test/rust.test.js` to give the reference engine
+  the same file host the Rust one has.
+- Still missing: no lock against two workers writing the same job, no compaction of old records, no fsync, and
+  the record format has a version number but no migration path yet.
+
 **a builtin error names the line it happened on**
 
 - The bytecode engine called its builtins without a line, so an error from one said `at line 0` and the

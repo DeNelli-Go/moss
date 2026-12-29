@@ -1,0 +1,169 @@
+module journal;
+
+let version = 1;
+
+export fn split_name(name) {
+  let index = len(name) - 1;
+  while (index > 0) {
+    if (name[index] == ".") {
+      return { stem: slice(name, 0, index), extension: slice(name, index, len(name)) };
+    }
+    index = index - 1;
+  }
+  return { stem: name, extension: "" };
+}
+
+export fn named(typed_name, prefix, suffix) {
+  let parts = split_name(typed_name);
+  return prefix + parts["stem"] + suffix + parts["extension"];
+}
+
+export fn create(id, source, typed_name, prefix, suffix, thumbnail, size, part_size, chat, user) {
+  return { version: version, id: id, chat: chat, user: user, source: source, typed_name: typed_name, prefix: prefix, suffix: suffix, name: named(typed_name, prefix, suffix), thumbnail: thumbnail, size: size, part_size: part_size, parts: [], state: "new", created_at: clock(), updated_at: clock() };
+}
+
+export fn parts_for(size, part_size) {
+  let count = 0;
+  if (part_size > 0) {
+    count = floor((size + part_size - 1) / part_size);
+  }
+  return count;
+}
+
+export fn plan(job) {
+  let count = parts_for(job["size"], job["part_size"]);
+  let parts = [];
+  let index = 0;
+  while (index < count) {
+    let offset = index * job["part_size"];
+    let length = job["part_size"];
+    if (offset + length > job["size"]) {
+      length = job["size"] - offset;
+    }
+    push(parts, { index: index, offset: offset, length: length, hash: "", state: "pending", message_id: "", attempts: 0 });
+    index = index + 1;
+  }
+  job["parts"] = parts;
+  job["state"] = "planned";
+  job["updated_at"] = clock();
+  return job;
+}
+
+export fn part(job, index) {
+  let parts = job["parts"];
+  if (index < 0 or index >= len(parts)) {
+    return err("there is no part " + str(index));
+  }
+  return ok(parts[index]);
+}
+
+export fn mark_sent(job, index, message_id, hash) {
+  let found = part(job, index);
+  if (is_err(found)) {
+    return found;
+  }
+  let entry = unwrap(found);
+  entry["state"] = "sent";
+  entry["message_id"] = message_id;
+  entry["hash"] = hash;
+  job["updated_at"] = clock();
+  return ok(job);
+}
+
+export fn mark_failed(job, index, reason) {
+  let found = part(job, index);
+  if (is_err(found)) {
+    return found;
+  }
+  let entry = unwrap(found);
+  entry["state"] = "failed";
+  entry["attempts"] = entry["attempts"] + 1;
+  entry["error"] = reason;
+  job["updated_at"] = clock();
+  return ok(job);
+}
+
+export fn next_part(job) {
+  let parts = job["parts"];
+  let index = 0;
+  while (index < len(parts)) {
+    if (parts[index]["state"] != "sent") {
+      return ok(index);
+    }
+    index = index + 1;
+  }
+  return err("every part is sent");
+}
+
+export fn sent_count(job) {
+  let parts = job["parts"];
+  let count = 0;
+  let index = 0;
+  while (index < len(parts)) {
+    if (parts[index]["state"] == "sent") {
+      count = count + 1;
+    }
+    index = index + 1;
+  }
+  return count;
+}
+
+export fn finished(job) {
+  return len(job["parts"]) > 0 and sent_count(job) == len(job["parts"]);
+}
+
+fn path_of(directory, id) {
+  return directory + "/" + id + ".json";
+}
+
+fn temporary(directory, id) {
+  return directory + "/" + id + ".json.tmp";
+}
+
+export fn save(directory, job) {
+  let made = make_dir(directory);
+  if (is_err(made)) {
+    return made;
+  }
+  job["updated_at"] = clock();
+  let text = json_stringify(job);
+  let written = write_file(temporary(directory, job["id"]), text);
+  if (is_err(written)) {
+    return written;
+  }
+  return rename_file(temporary(directory, job["id"]), path_of(directory, job["id"]));
+}
+
+export fn load(directory, id) {
+  let read = read_file(path_of(directory, id));
+  if (is_err(read)) {
+    return err("no job " + id + " in " + directory);
+  }
+  let parsed = parse_json(unwrap(read));
+  if (is_err(parsed)) {
+    return err("job " + id + " is not readable: " + str(error_of(parsed)));
+  }
+  let job = unwrap(parsed);
+  if (job["version"] != version) {
+    return err("job " + id + " was written by another version of the journal");
+  }
+  return ok(job);
+}
+
+export fn list(directory) {
+  let read = list_dir(directory);
+  if (is_err(read)) {
+    return [];
+  }
+  let out = [];
+  for (name in unwrap(read)) {
+    if (len(name) > 5 and slice(name, len(name) - 5, len(name)) == ".json") {
+      push(out, slice(name, 0, len(name) - 5));
+    }
+  }
+  return out;
+}
+
+export fn remove(directory, id) {
+  return remove_file(path_of(directory, id));
+}
