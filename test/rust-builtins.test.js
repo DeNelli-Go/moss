@@ -55,3 +55,19 @@ test("a builtin error names the line it happened on", { skip: built ? false : "n
   assert.match(rustError, /:2:/, `the engine should name line 2, and said: ${rustError}`);
   assert.match(referenceError, /:2:/, `the reference should name line 2, and said: ${referenceError}`);
 });
+
+test("a builtin called again in the same program sees the same world", { skip: built ? false : "no rust binary" }, () => {
+  const directory = mkdtempSync(join(tmpdir(), "moss-repeat-"));
+  const path = join(directory, "repeat.moss");
+  writeFileSync(
+    path,
+    'print bytes_len(sha256(bytes_from_codes([1])));\n' +
+      'print base64_encode(bytes_from_codes([1, 2, 3]));\n' +
+      'print str(json_parse(json_stringify({ a: 1 }))["a"]);\n' +
+      'print bytes_len(sha256(bytes_from_codes([1])));\n',
+  );
+  const rust = spawnSync(binary, [path], { encoding: "utf8" });
+  const reference = spawnSync(process.execPath, [join(root, "bin", "moss.js"), path], { encoding: "utf8" });
+  assert.equal((rust.stderr || "").trim(), "", "the engine should not complain");
+  assert.equal((rust.stdout || "").trim(), (reference.stdout || "").trim(), "both engines should print the same thing");
+});
