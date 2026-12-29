@@ -1110,7 +1110,7 @@ fn number_builtin(value: &Value, work: fn(f64) -> f64) -> Result<Value, String> 
 }
 
 fn builtin_name(name: &str) -> Option<&'static str> {
-    crate::engine::BUILTINS.iter().find(|candidate| **candidate == name).copied()
+    crate::builtins::BUILTINS.iter().find(|candidate| **candidate == name).copied()
 }
 
 fn truthy(value: &Value) -> bool {

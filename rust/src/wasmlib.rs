@@ -1,5 +1,6 @@
 #[path = "ast.rs"]
 mod ast;
+mod builtins;
 #[path = "checker.rs"]
 mod checker;
 #[path = "lexer.rs"]
