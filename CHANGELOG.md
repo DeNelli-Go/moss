@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**one machine for the builtins on the bytecode path**
+
+- The hook that lets the bytecode engine reach the interpreter's builtins built a fresh interpreter machine for
+  every single call. That was fine while every builtin was stateless and it is not fine for anything that holds
+  a handle, so the machine is now created once per thread and reused. Its output is drained into the caller's
+  buffer after each call, so what a program prints and when it prints it is unchanged.
+- Nothing else changed on purpose, and the existing tests are the proof rather than my word: cargo test 32
+  passed, and the JavaScript suite passed with every engine comparison running instead of skipping. A new test
+  in `test/rust-builtins.test.js` calls the same builtins more than once in one program and holds both engines
+  to the same output, which is the behaviour this merge could most easily have broken.
+- The state this unlocks is the reason for it: a socket handle has to survive between calls, and now there is
+  somewhere for it to live.
+
 **the mtproto transport, written off the spec**
 
 - `lib/transport.moss`: abridged framing in both length forms with the quick ack flag, intermediate, padded

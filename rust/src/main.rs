@@ -26,22 +26,35 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-fn install_builtin_hook() {
-    vm::BUILTIN_HOOK
-        .set(|name, args, line, output| {
-            let mut machine = engine::Machine {
+thread_local! {
+    static ENGINE_MACHINE: std::cell::RefCell<Option<engine::Machine>> = const { std::cell::RefCell::new(None) };
+}
+
+fn engine_builtin(name: &str, args: &[crate::value::Value], line: u32, output: &mut Vec<String>) -> Result<crate::value::Value, String> {
+    ENGINE_MACHINE.with(|slot| {
+        let mut holder = slot.borrow_mut();
+        if holder.is_none() {
+            *holder = Some(engine::Machine {
                 output: Vec::new(),
                 steps: 0,
                 max_steps: 0,
                 argv: Vec::new(),
                 serve_calls: Vec::new(),
                 serving: false,
-            };
-            let value = machine.call_builtin(name, args, line)?;
-            output.append(&mut machine.output);
-            Ok(value)
-        })
-        .ok();
+            });
+        }
+        let machine = match holder.as_mut() {
+            Some(machine) => machine,
+            None => return Err(format!("there is no machine for {name}()")),
+        };
+        let value = machine.call_builtin(name, args, line)?;
+        output.append(&mut machine.output);
+        Ok(value)
+    })
+}
+
+fn install_builtin_hook() {
+    vm::BUILTIN_HOOK.set(engine_builtin).ok();
 }
 
 fn main() -> ExitCode {
