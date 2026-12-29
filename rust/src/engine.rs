@@ -725,7 +725,7 @@ fn no_host(name: &str, line: u32) -> String {
 }
 
 impl Machine {
-    fn call_builtin(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
+    pub(crate) fn call_builtin(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
         match name {
             "len" => match args.first() {
                 Some(Value::Text(content)) => Ok(Value::Number(content.encode_utf16().count() as f64)),

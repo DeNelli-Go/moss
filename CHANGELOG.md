@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**one implementation for the builtins, so a resolved name runs**
+
+- The previous merge made the table one place, and left the implementations in two. `vm.rs` kept its own
+  dispatcher with a subset and answered `moss-rs does not know bytes_from_codes yet` for everything outside
+  it, which is a worse error than the `undefined name` it replaced: the name resolves, so the program is
+  accepted and then refused at the call. The bytecode engine now hands every builtin to `call_builtin` in
+  `engine.rs`, with no subset and no such answer on the native build.
+- The browser build keeps the small dispatcher, because it compiles without `engine.rs` and its http, file
+  and TLS code. That is stated as what it is: the browser build answers for the pure-language builtins and
+  says it does not know the rest.
+- `examples/hashes.moss` is back and prints both digests on both engines, and `test/rust.test.js` compares
+  the two outputs, so "the Rust engine has working bytes" is now a thing CI proves rather than a claim in a
+  README. `test/rust-builtins.test.js` also checks that the native dispatcher hands every name on and has no
+  "does not know" answer of its own.
+- Still missing: errors raised from a builtin on the bytecode path say `at line 0`, because that dispatcher
+  is called without a line; and `rust/Cargo.lock` still needs a `cargo build` somewhere to pick up the
+  `sha2` and `sha1` entries.
+
 **one builtin table, and the Rust engine gets its bytes back**
 
 - The Rust engine kept three lists of builtin names: `BUILTINS` in `engine.rs`, which the engine dispatches

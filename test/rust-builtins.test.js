@@ -31,3 +31,13 @@ test("every name in the builtin table resolves on the rust engine", { skip: buil
   }
   assert.deepEqual(unresolved, [], `names the engine cannot resolve: ${unresolved.join("; ")}`);
 });
+
+test("the bytecode engine has no builtin subset of its own", () => {
+  const runtime = readFileSync(join(root, "rust", "src", "vm.rs"), "utf8");
+  const start = runtime.indexOf('#[cfg(not(target_arch = "wasm32"))]');
+  const wasm = runtime.indexOf('#[cfg(target_arch = "wasm32")]');
+  assert.ok(start > 0 && wasm > start, "the two dispatchers should be marked by their target");
+  const native = runtime.slice(start, wasm);
+  assert.match(native, /call_builtin/, "the native engine should hand every name to one implementation");
+  assert.doesNotMatch(native, /does not know/, "the native engine should not answer that it does not know a name");
+});

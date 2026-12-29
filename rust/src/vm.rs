@@ -857,6 +857,22 @@ impl Machine {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
+        let mut machine = crate::engine::Machine {
+            output: Vec::new(),
+            steps: 0,
+            max_steps: 0,
+            argv: Vec::new(),
+            serve_calls: Vec::new(),
+            serving: false,
+        };
+        let value = machine.call_builtin(name, &args, 0)?;
+        self.output.append(&mut machine.output);
+        Ok(value)
+    }
+
+    #[cfg(target_arch = "wasm32")]
     fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
         match name {
             "len" => match &args[0] {
