@@ -211,9 +211,9 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Ten libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
+Eleven libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
 `validate.moss`, `result.moss`, `check.moss` (testing moss in moss), `bignum.moss` (integers wider than a
-double), `telegram.moss` (a bot client) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+double), `sha256.moss` (the hash, in moss), `telegram.moss` (a bot client) and `web.moss`, the framework: `router()`, `get()`, `post()`,
 `dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
 use them.
 
