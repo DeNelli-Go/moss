@@ -1,5 +1,7 @@
 mod ast;
 mod builtins;
+mod closure;
+mod value;
 mod bytecode;
 mod bytes;
 mod http;
