@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**a builtin error names the line it happened on**
+
+- The bytecode engine called its builtins without a line, so an error from one said `at line 0` and the
+  statement stamp then added the real position, giving `... at line 0 at file:2:1`. The machine remembers the
+  line of the statement it is running, the hook and `call_builtin` take it, and `stamp` drops a redundant
+  `at line N` when it is about to write the position itself. Both engines now say the same sentence:
+  `unwrap() on an error: "x" is not a number at file:2:1`.
+- `test/rust-builtins.test.js` runs a program whose builtin call fails on line 2 and fails if either engine
+  says line 0 or names the wrong line.
+- The browser build still answers `does not know NAME` for the builtins it cannot reach, which is written
+  down in `rust/LIMITS.md`.
+
 **AES-256 in moss, and IGE on top of it**
 
 - `lib/aes.moss`: the S-box and its inverse generated from the field arithmetic rather than typed in, key
