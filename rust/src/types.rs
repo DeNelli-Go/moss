@@ -74,6 +74,7 @@ impl Type {
         }
     }
 
+    #[allow(dead_code)]
     pub fn inner(&self) -> Type {
         match self {
             Type::List(inner) | Type::Map(inner) | Type::Result(inner) => (**inner).clone(),

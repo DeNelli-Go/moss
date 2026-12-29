@@ -660,10 +660,8 @@ contents. What bytes can do: hold any octet, slice, join, compare, count, conver
 base64 encode and decode, and travel over HTTP in both directions without being decoded as text. What
 they cannot do: `json_stringify` refuses them, because JSON has no bytes and a base64 string inside JSON
 is a decision the program should make itself; there is no streaming read or write of a bytes value to a
-file; and a `for` loop does not walk a `bytes` value, so `bytes_codes(value)` comes first. The Rust engine
-had a worse version of that problem until the resolver was made to read the engine's own builtin table: a
-name implemented in the engine could be missing from the resolver's list and reported as undefined, which is
-what `bytes_from_codes` did.
+file; and a `for` loop does not walk a `bytes` value, so `bytes_codes(value)` comes first. Both engines have
+bytes now, on one value type, and a builtin the resolver accepts is a builtin that runs.
 
 `sha256(value)` and `sha1(value)` take a `bytes` value and give the digest back as bytes, 32 octets and 20.
 They are host builtins: `node:crypto` on the JavaScript machine, and the `sha2` and `sha1` crates on the

@@ -1,0 +1,9 @@
+let abc = bytes_from_codes([97, 98, 99]);
+
+print bytes_codes(sha256(abc));
+
+print bytes_codes(sha1(abc));
+
+print bytes_len(sha256(bytes_from_codes([])));
+
+print base64_encode(bytes_from_codes([80, 75, 3, 4]));

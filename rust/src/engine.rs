@@ -1,6 +1,5 @@
 use crate::bytecode::{Constant, Function, Op};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use sha2::Digest;
 
@@ -108,6 +107,7 @@ pub fn equal(left: &Value, right: &Value) -> bool {
     }
 }
 
+#[allow(dead_code)]
 pub fn deep_equal(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::List(one), Value::List(two)) => {
@@ -160,6 +160,7 @@ pub struct Machine {
     pub serving: bool,
 }
 
+#[allow(dead_code)]
 pub fn run(program: crate::bytecode::Program, max_steps: u64) -> Result<Vec<String>, String> {
     let (output, failure) = run_with_argv(program, max_steps, Vec::new());
     match failure {
@@ -635,7 +636,7 @@ fn no_host(name: &str, line: u32) -> String {
 }
 
 impl Machine {
-    fn call_builtin(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
+    pub(crate) fn call_builtin(&mut self, name: &str, args: &[Value], line: u32) -> Result<Value, String> {
         match name {
             "len" => match args.first() {
                 Some(Value::Text(content)) => Ok(Value::Number(content.encode_utf16().count() as f64)),

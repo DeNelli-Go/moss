@@ -32,3 +32,13 @@ test("every name in the builtin table resolves on the rust engine", { skip: buil
   }
   assert.deepEqual(unresolved, [], `names the engine cannot resolve: ${unresolved.join("; ")}`);
 });
+
+test("the bytecode engine hands every builtin to the one implementation", () => {
+  const runtime = readFileSync(join(root, "rust", "src", "vm.rs"), "utf8");
+  const entry = readFileSync(join(root, "rust", "src", "main.rs"), "utf8");
+  assert.match(runtime, /BUILTIN_HOOK/, "the runtime should consult a hook before its own arms");
+  assert.match(entry, /install_builtin_hook/, "the binary should install the hook that reaches call_builtin");
+  const at = runtime.indexOf("fn builtin(&mut self");
+  const hook = runtime.slice(at, runtime.indexOf("match name {", at));
+  assert.match(hook, /BUILTIN_HOOK/, "the hook should be checked before any arm runs");
+});

@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 #[path = "ast.rs"]
 mod ast;
 mod builtins;
