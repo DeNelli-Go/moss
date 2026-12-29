@@ -666,8 +666,9 @@ name implemented in the engine could be missing from the resolver's list and rep
 what `bytes_from_codes` did.
 
 `sha256(value)` and `sha1(value)` take a `bytes` value and give the digest back as bytes, 32 octets and 20.
-They are host builtins on both engines: `node:crypto` on the JavaScript machine, and the `sha2` and `sha1`
-crates on the Rust one. `examples/hashes.moss` prints both digests and runs on both. `lib/sha256.moss` and `lib/sha1.moss` are the same two hashes written in moss, and
+They are host builtins: `node:crypto` on the JavaScript machine, and the `sha2` and `sha1` crates on the
+Rust one, where they resolve but do not run yet, because the Rust engine has two builtin dispatchers and
+only one of them knows them. `lib/sha256.moss` and `lib/sha1.moss` are the same two hashes written in moss, and
 they are kept as the reference the builtins are tested against, on the same vectors, so the two cannot
 drift apart: protocol code uses the moss versions because writing them is the exercise, and bulk hashing
 uses the builtin because no interpreter should hash a gigabyte in its own arithmetic.

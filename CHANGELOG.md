@@ -15,9 +15,11 @@
 - `test/rust-builtins.test.js` is the test that would have caught this: it reads the table, fails if any name
   in it has no arm in `call_builtin`, and, when the Rust binary is built, runs `print type(NAME)` for every
   name and fails if the engine cannot resolve it.
-- The Rust engine now has working bytes, and its `sha256` and `sha1` are reachable: `examples/hashes.moss`
-  prints both digests on both engines and CI compares them. That is what the previous entry said was
-  missing, and it was the resolver, not the hash code.
+- Not fixed in this merge, and it is the next one: the table is now one, but the *implementations* are still
+  two. `call_builtin` in `engine.rs` has an arm for all 87 names; `Machine::builtin` in `vm.rs` has a subset
+  and answers `moss-rs does not know bytes_from_codes yet` for the rest, and the tree-walking path reaches it
+  too. So a name resolves now and can still fail to run, which is a smaller lie than before and still a lie.
+  The example that printed both digests on both engines is not in this merge for that reason.
 - Still missing here: `rust/Cargo.lock` is not regenerated, because this machine has no Rust toolchain. It
   gains the `sha2` and `sha1` entries on the next `cargo build`, and CI does not build with `--locked`.
 
