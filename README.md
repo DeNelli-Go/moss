@@ -211,9 +211,9 @@ print(titlecase("the quick brown fox"));
 print(unique([3, 1, 3, 2, 1]));
 ```
 
-Twelve libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
+Thirteen libraries ship in `lib/`: `text.moss`, `lists.moss`, `numbers.moss`, `dates.moss`,
 `validate.moss`, `result.moss`, `check.moss` (testing moss in moss), `bignum.moss` (integers wider than a
-double), `sha256.moss` and `sha1.moss` (the hashes, in moss), `telegram.moss` (a bot client) and `web.moss`, the framework: `router()`, `get()`, `post()`,
+double), `sha256.moss` and `sha1.moss` (the hashes, in moss), `aes.moss` (AES-256 and IGE), `telegram.moss` (a bot client) and `web.moss`, the framework: `router()`, `get()`, `post()`,
 `dispatch()`, `respond()` and `serve_routes()`. `examples/libraries.moss` and `examples/routed_app.moss`
 use them.
 
@@ -245,6 +245,12 @@ print(big.to_bytes(unwrap(answer), 4));
 
 `modpow` runs in Montgomery form and returns `ok(...)`, and it answers `err("modpow needs an odd modulus")`
 rather than guessing when the modulus is even. `examples/big_numbers.moss` is the runnable version.
+
+`lib/aes.moss` is AES-256 with IGE, the mode the Telegram protocol uses: `encrypt_block` and
+`decrypt_block` for one sixteen-byte block, `encrypt_ige(key, iv, data)` and `decrypt_ige(key, iv, data)` for
+any multiple of sixteen bytes. The S-boxes are generated from the field arithmetic rather than typed in, and
+`test/aes.test.js` holds the cipher to the FIPS-197 vector, to node's `aes-256-ecb`, and IGE to a reference
+that chains node's ECB block by block.
 
 `use` needs a file system, so it works from the command line and not in the playground; the playground
 says so plainly instead of failing quietly.
