@@ -26,7 +26,26 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
+fn install_builtin_hook() {
+    vm::BUILTIN_HOOK
+        .set(|name, args, output| {
+            let mut machine = engine::Machine {
+                output: Vec::new(),
+                steps: 0,
+                max_steps: 0,
+                argv: Vec::new(),
+                serve_calls: Vec::new(),
+                serving: false,
+            };
+            let value = machine.call_builtin(name, args, 0)?;
+            output.append(&mut machine.output);
+            Ok(value)
+        })
+        .ok();
+}
+
 fn main() -> ExitCode {
+    install_builtin_hook();
     let args: Vec<String> = env::args().collect();
     let Some(path) = args.iter().skip(1).find(|argument| !argument.starts_with('-')) else {
         eprintln!("moss-rs: give me a file to run");

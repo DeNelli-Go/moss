@@ -11,6 +11,10 @@ use std::rc::{Rc, Weak};
 
 use crate::value::{Callable, MapValue, Value};
 
+pub type BuiltinHook = fn(&str, &[Value], &mut Vec<String>) -> Result<Value, String>;
+
+pub static BUILTIN_HOOK: std::sync::OnceLock<BuiltinHook> = std::sync::OnceLock::new();
+
 pub struct Function {
     pub name: String,
     pub params: Vec<(String, usize)>,
@@ -822,6 +826,10 @@ impl Machine {
     }
 
     fn builtin(&mut self, name: &str, args: Vec<Value>) -> Result<Value, String> {
+        if let Some(hook) = BUILTIN_HOOK.get() {
+            return hook(name, &args, &mut self.output);
+        }
+
         match name {
             "len" => match &args[0] {
                 Value::Text(text) => Ok(Value::Number(text.chars().count() as f64)),
