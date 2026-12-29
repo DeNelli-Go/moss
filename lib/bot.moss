@@ -1,0 +1,243 @@
+module bot;
+import "journal.moss" as journal;
+
+let max_part = 2000 * 1024 * 1024;
+
+let media_kinds = ["document", "video", "audio"];
+
+fn say(text) {
+  return { kind: "text", text: text };
+}
+
+export fn begin(directory, chat, user) {
+  return { directory: directory, chat: chat, user: user, step: "file", draft: nil };
+}
+
+export fn attachment(message) {
+  if (message.document != nil) {
+    return { media: "document", file_id: message.document.file_id, file_name: message.document.file_name, size: message.document.file_size };
+  }
+  if (message.video != nil) {
+    return { media: "video", file_id: message.video.file_id, file_name: message.video.file_name, size: message.video.file_size };
+  }
+  if (message.audio != nil) {
+    return { media: "audio", file_id: message.audio.file_id, file_name: message.audio.file_name, size: message.audio.file_size };
+  }
+  if (message.photo != nil) {
+    let sizes = message.photo;
+    let biggest = sizes[len(sizes) - 1];
+    return { media: "photo", file_id: biggest.file_id, file_name: nil, size: biggest.file_size };
+  }
+  return nil;
+}
+
+fn draft_of(source, media, typed_name, size) {
+  return { source: source, media: media, typed_name: typed_name, prefix: "", suffix: "", thumbnail: nil, size: size, part_size: max_part };
+}
+
+fn at_step(conversation, step, draft, text) {
+  let next = { directory: conversation["directory"], chat: conversation["chat"], user: conversation["user"], step: step, draft: draft };
+  return { conversation: next, replies: [say(text)] };
+}
+
+fn take_file(conversation, message) {
+  let file = attachment(message);
+  if (file == nil) {
+    return { conversation: conversation, replies: [say("send me a file: a document, a video or an audio file.")] };
+  }
+  if (file["media"] == "photo") {
+    return { conversation: conversation, replies: [say("that is a picture, not the file to send. send the document, video or audio.")] };
+  }
+  let typed = file["file_name"];
+  if (typed == nil) {
+    typed = "file";
+  }
+  let size = file["size"];
+  if (size == nil) {
+    size = 0;
+  }
+  let draft = draft_of(file["file_id"], file["media"], typed, size);
+  return at_step(conversation, "name", draft, "got " + typed + ", " + str(size) + " bytes. what should it be called? (send /skip to keep " + typed + ")");
+}
+
+fn take_name(conversation, text) {
+  let draft = conversation["draft"];
+  if (len(text) > 0) {
+    if (text != "/skip") {
+      draft["typed_name"] = text;
+    }
+  }
+  return at_step(conversation, "prefix", draft, "prefix to put in front of the name? (send /skip for none)");
+}
+
+fn take_prefix(conversation, text) {
+  let draft = conversation["draft"];
+  if (trim(text) != "/skip") {
+    draft["prefix"] = text;
+  }
+  return at_step(conversation, "suffix", draft, "suffix to put before the extension? (send /skip for none)");
+}
+
+fn take_suffix(conversation, text) {
+  let draft = conversation["draft"];
+  if (trim(text) != "/skip") {
+    draft["suffix"] = text;
+  }
+  return at_step(conversation, "thumbnail", draft, "send a photo to use as the thumbnail, or /skip for none.");
+}
+
+fn take_thumbnail(conversation, message, text) {
+  let draft = conversation["draft"];
+  let file = attachment(message);
+  if (file != nil) {
+    if (file["media"] == "photo") {
+      draft["thumbnail"] = file["file_id"];
+      return at_step(conversation, "kind", draft, "thumbnail kept. send it as a document, a video or an audio file?");
+    }
+    return { conversation: conversation, replies: [say("that is not a picture. send a photo for the thumbnail, or /skip for none.")] };
+  }
+  if (text == "/skip") {
+    return at_step(conversation, "kind", draft, "no thumbnail. send it as a document, a video or an audio file?");
+  }
+  return { conversation: conversation, replies: [say("send a photo for the thumbnail, or /skip for none.")] };
+}
+
+fn known_kind(text) {
+  for (kind in media_kinds) {
+    if (kind == text) {
+      return true;
+    }
+  }
+  return false;
+}
+
+fn take_kind(conversation, text) {
+  if (!known_kind(text)) {
+    return { conversation: conversation, replies: [say("say document, video or audio.")] };
+  }
+  let draft = conversation["draft"];
+  draft["media"] = text;
+  return at_step(conversation, "confirm", draft, summary(draft));
+}
+
+export fn summary(draft) {
+  let thumbnail = "none";
+  if (draft["thumbnail"] != nil) {
+    thumbnail = draft["thumbnail"];
+  }
+  let name = journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]);
+  let parts = journal.parts_for(draft["size"], draft["part_size"]);
+  return "name: " + name + "\nprefix: " + draft["prefix"] + "\nsuffix: " + draft["suffix"] + "\nthumbnail: " + thumbnail + "\nsent as: " + draft["media"] + "\nsize: " + str(draft["size"]) + " bytes in " + str(parts) + " part(s)\n/yes to queue it, /no to drop it.";
+}
+
+fn dropped(conversation) {
+  let next = begin(conversation["directory"], conversation["chat"], conversation["user"]);
+  return { conversation: next, replies: [say("dropped it. send me another file when you are ready.")] };
+}
+
+fn next_id(directory, chat) {
+  let index = len(journal.list(directory)) + 1;
+  while (is_ok(journal.load(directory, "job" + str(chat) + "-" + str(index)))) {
+    index = index + 1;
+  }
+  return "job" + str(chat) + "-" + str(index);
+}
+
+fn take_confirm(conversation, text) {
+  if (text == "/no") {
+    return dropped(conversation);
+  }
+  if (text != "/yes") {
+    return { conversation: conversation, replies: [say("say /yes to queue it or /no to drop it.")] };
+  }
+  let draft = conversation["draft"];
+  let id = next_id(conversation["directory"], conversation["chat"]);
+  let job = journal.create(id, draft["source"], draft["typed_name"], draft["prefix"], draft["suffix"], draft["thumbnail"], draft["size"], draft["part_size"], conversation["chat"], conversation["user"]);
+  job = journal.plan(job);
+  let saved = journal.save(conversation["directory"], job);
+  if (is_err(saved)) {
+    return { conversation: conversation, replies: [say("could not record the job: " + error_of(saved))] };
+  }
+  let queued = { directory: conversation["directory"], chat: conversation["chat"], user: conversation["user"], step: "queued", draft: draft };
+  return { conversation: queued, replies: [say("queued " + id + " as " + job["name"] + " in " + str(len(job["parts"])) + " part(s)."), { kind: "job", id: id, name: job["name"], text: job["name"] }] };
+}
+
+export fn handle(conversation, update) {
+  let message = update.message;
+  if (message == nil) {
+    return { conversation: conversation, replies: [say("I only read messages for now.")] };
+  }
+  let raw = "";
+  if (message.text != nil) {
+    raw = str(message.text);
+  }
+  let text = trim(raw);
+  if (text == "/cancel") {
+    return dropped(conversation);
+  }
+  let step = conversation["step"];
+  if (step == "file") {
+    return take_file(conversation, message);
+  }
+  if (step == "name") {
+    return take_name(conversation, text);
+  }
+  if (step == "prefix") {
+    return take_prefix(conversation, raw);
+  }
+  if (step == "suffix") {
+    return take_suffix(conversation, raw);
+  }
+  if (step == "thumbnail") {
+    return take_thumbnail(conversation, message, text);
+  }
+  if (step == "kind") {
+    return take_kind(conversation, text);
+  }
+  if (step == "confirm") {
+    return take_confirm(conversation, text);
+  }
+  return { conversation: conversation, replies: [say("that job is already queued. send me another file to start again.")] };
+}
+
+export fn resume(directory, id) {
+  let found = journal.load(directory, id);
+  if (is_err(found)) {
+    return found;
+  }
+  let job = unwrap(found);
+  let next = -1;
+  let stepped = journal.next_part(job);
+  if (is_ok(stepped)) {
+    next = unwrap(stepped);
+  }
+  return ok({ job: job, next: next, sent: journal.sent_count(job), finished: journal.finished(job) });
+}
+
+export fn fake_sender() {
+  return { mode: "collect", sent: [] };
+}
+
+export fn deliver(sender, chat, reply) {
+  if (sender["mode"] != "collect") {
+    return sender;
+  }
+  let text = reply["text"];
+  if (text == nil) {
+    text = "";
+  }
+  let id = reply["id"];
+  if (id == nil) {
+    id = "";
+  }
+  let entry = { chat: chat, kind: reply["kind"], text: text, id: id };
+  return { mode: "collect", sent: sender["sent"] + [entry] };
+}
+
+export fn deliver_all(sender, chat, replies) {
+  let state = sender;
+  for (reply in replies) {
+    state = deliver(state, chat, reply);
+  }
+  return state;
+}

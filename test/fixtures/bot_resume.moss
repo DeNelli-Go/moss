@@ -1,0 +1,10 @@
+import "../../lib/bot.moss" as bot;
+import "../../lib/journal.moss" as journal;
+
+let directory = "/tmp/moss-bot-check";
+let ids = journal.list(directory);
+print "jobs on disk " + str(len(ids));
+let record = unwrap(bot.resume(directory, ids[0]));
+print "resumed name " + record["job"]["name"];
+print "resumed next " + str(record["next"]);
+print "resumed finished " + str(record["finished"]);
