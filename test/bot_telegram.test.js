@@ -224,3 +224,58 @@ test("one pass takes a file id to a sent document, part by part", async () => {
     fake.kill("SIGKILL");
   }
 });
+
+test("a message that queues a job ends with the document sent, in one pass", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  rmSync(journal, { recursive: true, force: true });
+  rmSync("/tmp/moss-bot-scratch", { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "500");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    document("file-a", "Holiday Clip.MKV", 10),
+    text(2, "holiday 2026.MP4"),
+    text(3, "/skip"),
+    text(4, "/skip"),
+    text(5, "/skip"),
+    text(6, "document"),
+    text(7, "/yes"),
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const bot = spawnSync(process.execPath, ["bin/moss.js", driver], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+      encoding: "utf8",
+    });
+    assert.equal(bot.status, 0, bot.stderr);
+    assert.equal(bot.stdout.trimEnd().split("\n")[0], "step queued");
+
+    const sending = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "test", "fixtures", "bot", "send_queued.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+      encoding: "utf8",
+    });
+    assert.equal(sending.status, 0, sending.stderr);
+    assert.deepEqual(sending.stdout.trimEnd().split("\n"), [
+      "queued 1",
+      "sent 1",
+      "failed 0",
+      "finished true",
+      "problem nil",
+      "name holiday 2026.MP4",
+      "part state sent",
+    ]);
+
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const documents = calls.filter((call) => call.kind === "document");
+    assert.equal(documents.length, 1);
+    assert.match(documents[0].body, /filename="holiday 2026 part 1 of 1\.MP4"/);
+    assert.match(documents[0].body, /0123456789/);
+    assert.equal(documents[0].has_chat, true);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
