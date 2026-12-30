@@ -64,6 +64,22 @@ export fn send_message(token, chat_id, text) -> result<any> {
   return call(token, "sendMessage", { chat_id: chat_id, text: text });
 }
 
+export fn send_message_with_buttons(token, chat_id, text, buttons) -> result<any> {
+  let rows = [];
+  for (row in buttons) {
+    let keys = [];
+    for (button in row) {
+      push(keys, { text: button["text"], callback_data: button["data"] });
+    }
+    push(rows, keys);
+  }
+  return call(token, "sendMessage", { chat_id: chat_id, text: text, reply_markup: { inline_keyboard: rows } });
+}
+
+export fn answer_callback(token, callback_id, text) -> result<any> {
+  return call(token, "answerCallbackQuery", { callback_query_id: callback_id, text: text });
+}
+
 export fn send_document(token, chat_id, path, caption, name) -> result<any> {
   let read = read_bytes(path);
   if (is_err(read)) {

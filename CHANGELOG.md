@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**settings once, then only a name**
+
+- `lib/preset.moss` keeps a per-chat preset - prefix, suffix, the separator after each of them, a thumbnail
+  and the media kind - in `preset-<chat>.preset`, next to the journals but with its own extension so the
+  journal never mistakes it for a job.
+- `/settings` answers with a screen that shows the preset and the name a file would get, and carries inline
+  buttons: prefix separator space or dot, suffix separator space or dot, document/video/audio, thumbnail none
+  or send one, and Done. The words themselves come from `/prefix NAME` and `/suffix NAME`. Telegram's inline
+  keyboards are wired through `send_message_with_buttons` and `answer_callback`, and the entry point answers
+  `callback_query` updates.
+- With a preset set, the per-file conversation is file then name then confirm: the prefix, suffix, thumbnail
+  and media kind come from the preset, and `/change` at the confirm step opens the old per-file questions for
+  that one file without touching the preset.
+- A typed name keeps the extension of the file it came from, so typing "holiday" for clip.MP4 with the prefix
+  "Nelli." and the suffix " 1080p" gives `Nelli.holiday 1080p.MP4` rather than losing the extension.
+
 **the bot speaks like a bot, and runs like one**
 
 - `examples/rename_bot.moss` is the entry point: it polls `getUpdates`, keeps one conversation per chat,

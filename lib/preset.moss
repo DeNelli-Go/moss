@@ -1,0 +1,83 @@
+module preset;
+import "journal.moss" as journal;
+
+export fn blank() {
+  return { prefix: "", prefix_sep: "space", suffix: "", suffix_sep: "space", thumbnail: nil, media: "document" };
+}
+
+fn path_of(directory, chat) {
+  return directory + "/preset-" + str(chat) + ".preset";
+}
+
+export fn load(directory, chat) {
+  let read = read_file(path_of(directory, chat));
+  if (is_err(read)) {
+    return blank();
+  }
+  let parsed = parse_json(unwrap(read));
+  if (is_err(parsed)) {
+    return blank();
+  }
+  let settings = unwrap(parsed);
+  let base = blank();
+  for (key in keys(base)) {
+    if (settings[key] == nil) {
+      settings[key] = base[key];
+    }
+  }
+  return settings;
+}
+
+export fn save(directory, chat, settings) {
+  let made = make_dir(directory);
+  if (is_err(made)) {
+    return made;
+  }
+  return write_file(path_of(directory, chat), json_stringify(settings));
+}
+
+fn separator(kind) {
+  if (kind == "dot") {
+    return ".";
+  }
+  return " ";
+}
+
+export fn prefix_text(settings) {
+  if (len(settings["prefix"]) == 0) {
+    return "";
+  }
+  return settings["prefix"] + separator(settings["prefix_sep"]);
+}
+
+export fn suffix_text(settings) {
+  if (len(settings["suffix"]) == 0) {
+    return "";
+  }
+  return separator(settings["suffix_sep"]) + settings["suffix"];
+}
+
+export fn has_prefix(settings) {
+  return len(settings["prefix"]) > 0;
+}
+
+export fn has_suffix(settings) {
+  return len(settings["suffix"]) > 0;
+}
+
+export fn summary(settings) {
+  let sample = journal.named("clip.mp4", prefix_text(settings), suffix_text(settings));
+  let thumbnail = "none";
+  if (settings["thumbnail"] != nil) {
+    thumbnail = "set";
+  }
+  let prefix_line = "none";
+  if (has_prefix(settings)) {
+    prefix_line = "\"" + settings["prefix"] + "\" then a " + settings["prefix_sep"];
+  }
+  let suffix_line = "none";
+  if (has_suffix(settings)) {
+    suffix_line = "\"" + settings["suffix"] + "\" after a " + settings["suffix_sep"];
+  }
+  return "Settings\nprefix: " + prefix_line + "\nsuffix: " + suffix_line + "\nthumbnail: " + thumbnail + "\nas: " + settings["media"] + "\nA file called clip.mp4 becomes: " + sample;
+}
