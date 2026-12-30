@@ -65,6 +65,9 @@ export fn send_message(token, chat_id, text) -> result<any> {
 }
 
 export fn send_message_with_buttons(token, chat_id, text, buttons) -> result<any> {
+  if (len(buttons) == 0) {
+    return send_message(token, chat_id, text);
+  }
   let rows = [];
   for (row in buttons) {
     let keys = [];

@@ -47,7 +47,7 @@ test("a file in, a typed name, a thumbnail, a prefix and suffix, and a queued jo
     "step kind",
     "bot: Send it as a document, a video or an audio file?",
     "step kind",
-    "bot: Ready to send:\nname: Nelli - holiday 2026 1080p.MP4\nprefix: Nelli - \nsuffix:  1080p\nthumbnail: thumb-1\nas: video\nsize: 5 GB in 3 part(s)\nSend /yes to queue it, /no to drop it.",
+    "bot: Ready to send:\nname: Nelli - holiday 2026 1080p.MP4\nprefix: Nelli - \nsuffix:  1080p\nthumbnail: thumb-1\nas: video\nsize: 5 GB in 3 part(s)",
     "step confirm",
     "bot: Queued Nelli - holiday 2026 1080p.MP4 in 3 parts. Sending it now.",
     "step queued",
@@ -107,7 +107,7 @@ test("a conversation survives a restart between two messages", () => {
     "step suffix",
     "reply Suffix before the extension? Send /skip for none.\nSo far: Nelli - typed name.MP4",
   ]);
-  const record = JSON.parse(readFileSync("/tmp/moss-bot-restart/chat-chat5.json", "utf8"));
+  const record = JSON.parse(readFileSync("/tmp/moss-bot-restart/chat-chat5.conversation", "utf8"));
   assert.equal(record.step, "suffix");
   assert.equal(record.draft.typed_name, "typed name.MP4");
   assert.equal(record.draft.prefix, "Nelli - ");

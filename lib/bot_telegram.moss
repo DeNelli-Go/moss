@@ -12,10 +12,11 @@ fn failed(outbox, chat, reason) {
 
 export fn deliver(outbox, chat, reply) {
   if (reply["kind"] == "text") {
-    let sent = telegram.send_message(outbox["token"], chat, reply["text"]);
+    let buttons = [];
     if (reply["buttons"] != nil) {
-      sent = telegram.send_message_with_buttons(outbox["token"], chat, reply["text"], reply["buttons"]);
+      buttons = reply["buttons"];
     }
+    let sent = telegram.send_message_with_buttons(outbox["token"], chat, reply["text"], buttons);
     if (is_err(sent)) {
       return failed(outbox, chat, error_of(sent));
     }

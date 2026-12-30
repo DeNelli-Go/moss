@@ -14,13 +14,13 @@ print "screen says " + screen["replies"][0]["text"];
 let set_prefix = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, text: "/prefix Nelli" } });
 print "after prefix " + set_prefix["replies"][0]["text"];
 
-let pressed = bot.handle_callback(directory, chat, preset.load(directory, chat), "sep:prefix:dot");
+let pressed = bot.handle_callback(directory, chat, "up", "sep:prefix:dot");
 print "after dot " + pressed["replies"][0]["text"];
 
 let set_suffix = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, text: "/suffix 1080p" } });
 print "after suffix " + set_suffix["replies"][0]["text"];
 
-let spaced = bot.handle_callback(directory, chat, preset.load(directory, chat), "sep:suffix:space");
+let spaced = bot.handle_callback(directory, chat, "up", "sep:suffix:space");
 print "after space " + spaced["replies"][0]["text"];
 
 let file_turn = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, document: { file_id: "f1", file_name: "clip.MP4", file_size: 2048 } } });
@@ -30,8 +30,12 @@ let named = bot.handle(file_turn["conversation"], { message: { chat: { id: chat 
 print "name step " + named["conversation"]["step"];
 print "confirm says " + named["replies"][0]["text"];
 
-let done = bot.handle(named["conversation"], { message: { chat: { id: chat }, from: { id: "up" }, text: "/yes" } });
+unwrap(bot.save_conversation(directory, named["conversation"]));
+print "confirm buttons " + str(len(named["replies"][0]["buttons"][0]));
+
+let done = bot.handle_callback(directory, chat, "up", "confirm:yes");
 print "queued step " + done["conversation"]["step"];
+print "queued reply " + done["replies"][0]["text"];
 
 let back = unwrap(bot.resume(directory, "jobchatp-1"));
 print "job name " + back["job"]["name"];
