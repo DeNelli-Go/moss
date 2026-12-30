@@ -6,24 +6,27 @@ stays up.
 ## What is already in the repo
 
 - `Dockerfile` builds an image with node 22 and only what the bot needs: `bin`, `src`, `lib` and
-  `examples/telegram_bot.moss`. There are no npm dependencies to install, so the build is a copy.
-- `railway.json` tells Railway to build that Dockerfile and to restart the service when it exits with a
-  failure, up to ten times.
+  `examples`. There are no npm dependencies to install, so the build is a copy.
+- `railway.json` tells Railway to build that Dockerfile, to keep exactly one replica, and to restart the
+  service whenever it exits. One replica is not a default to change: two pollers on one token make
+  Telegram answer 409 and messages go unanswered, and the bot stops itself with a clear line if it sees
+  that answer.
 - `.dockerignore` keeps the git history, the Rust engine, the tests and the benchmarks out of the image.
 
 ## What it needs from the outside
 
-- `MOSS_BOT_TOKEN`: the bot token from @BotFather, set as a service variable. It is never written into
-  the repo, the image or the logs. The program prints one line and exits when the variable is missing,
-  so a wrong setting shows up immediately instead of polling with an empty token.
+- `TELEGRAM_BOT_TOKEN`: the bot token from @BotFather, set as a service variable. It is never written into
+  the repo, the image or the logs.
+- `RENAME_BOT_JOBS`: where the journals and the conversations live, `/data/jobs` when a volume is mounted
+  there. Without it they live in `/tmp` and a redeploy starts everyone's conversation over.
 
 ## The deploy, in order
 
 1. Create a Railway project from this GitHub repo. Railway reads `railway.json` and builds the Dockerfile.
-2. Add the `MOSS_BOT_TOKEN` variable to the service.
-3. Deploy. The log should show `moss bot is listening; press ctrl-c to stop` and then stay quiet, because
-   the bot only prints when it answers something or when a poll fails.
-4. Send the bot a message and check the log for the `answered chat` line.
+2. Add the `TELEGRAM_BOT_TOKEN` and `RENAME_BOT_JOBS` variables to the service.
+3. Deploy. The log should show `rename bot listening` and then stay quiet, because the bot only prints when
+   it answers something or when a poll fails.
+4. Send the bot a file and check that the reply arrives in the chat.
 
 ## What it costs
 
