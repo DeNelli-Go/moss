@@ -35,21 +35,21 @@ test("a file in, a typed name, a thumbnail, a prefix and suffix, and a queued jo
   const output = run(join(process.cwd(), "test", "fixtures", "bot_check.moss")).output;
   const expected = [
     "step file",
-    "bot: that is a picture, not the file to send. send the document, video or audio.",
+    "bot: That is a picture. Send the file you want renamed, not a picture.",
     "step file",
-    "bot: got Holiday Clip.MKV, 5000000000 bytes. what should it be called? (send /skip to keep Holiday Clip.MKV)",
+    "bot: Got Holiday Clip.MKV (5 GB). What should it be called? Send /skip to keep Holiday Clip.MKV.",
     "step name",
-    "bot: prefix to put in front of the name? (send /skip for none)",
+    "bot: Prefix in front of the name? Send /skip for none.\nSo far: holiday 2026.MP4",
     "step prefix",
-    "bot: suffix to put before the extension? (send /skip for none)",
-    "bot: send a photo to use as the thumbnail, or /skip for none.",
-    "bot: thumbnail kept. send it as a document, a video or an audio file?",
+    "bot: Suffix before the extension? Send /skip for none.\nSo far: Nelli - holiday 2026.MP4",
+    "bot: Send a photo to use as the thumbnail, or /skip for none.\nSo far: Nelli - holiday 2026 1080p.MP4",
+    "bot: Thumbnail kept. Send it as a document, a video or an audio file?",
     "step kind",
-    "bot: say document, video or audio.",
+    "bot: Send it as a document, a video or an audio file?",
     "step kind",
-    "bot: name: Nelli - holiday 2026 1080p.MP4\nprefix: Nelli - \nsuffix:  1080p\nthumbnail: thumb-1\nsent as: video\nsize: 5000000000 bytes in 3 part(s)\n/yes to queue it, /no to drop it.",
+    "bot: Ready to send:\nname: Nelli - holiday 2026 1080p.MP4\nprefix: Nelli - \nsuffix:  1080p\nthumbnail: thumb-1\nas: video\nsize: 5 GB in 3 part(s)\nSend /yes to queue it, /no to drop it.",
     "step confirm",
-    "bot: queued jobchat7-1 as Nelli - holiday 2026 1080p.MP4 in 3 part(s).",
+    "bot: Queued Nelli - holiday 2026 1080p.MP4 in 3 parts. Sending it now.",
     "step queued",
     "sent 10",
     "job jobchat7-1 Nelli - holiday 2026 1080p.MP4",
@@ -61,11 +61,12 @@ test("a file in, a typed name, a thumbnail, a prefix and suffix, and a queued jo
     "finished false",
     "thumbnail thumb-1",
     "chat chat7",
-    "bot: got notes.txt, 120 bytes. what should it be called? (send /skip to keep notes.txt)",
-    "bot: dropped it. send me another file when you are ready.",
+    "bot: Got notes.txt (120 bytes). What should it be called? Send /skip to keep notes.txt.",
+    "bot: Dropped it. Send me another file when you are ready.",
     "cancelled step file",
     "cancelled sent 2",
   ];
+
 
   assert.deepEqual(output, expected);
   const record = JSON.parse(readFileSync(join(directory, "jobchat7-1.json"), "utf8"));

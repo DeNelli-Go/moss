@@ -5,6 +5,19 @@ let max_part = 2000 * 1024 * 1024;
 
 let media_kinds = ["document", "video", "audio"];
 
+fn size_text(size) {
+  if (size >= 1000 * 1000 * 1000) {
+    return str(round(size * 10 / (1000 * 1000 * 1000)) / 10) + " GB";
+  }
+  if (size >= 1000 * 1000) {
+    return str(round(size * 10 / (1000 * 1000)) / 10) + " MB";
+  }
+  if (size >= 1000) {
+    return str(round(size * 10 / 1000) / 10) + " KB";
+  }
+  return str(size) + " bytes";
+}
+
 fn say(text) {
   return { kind: "text", text: text };
 }
@@ -43,10 +56,10 @@ fn at_step(conversation, step, draft, text) {
 fn take_file(conversation, message) {
   let file = attachment(message);
   if (file == nil) {
-    return { conversation: conversation, replies: [say("send me a file: a document, a video or an audio file.")] };
+    return { conversation: conversation, replies: [say("Send me the file first: a document, a video or an audio file.")] };
   }
   if (file["media"] == "photo") {
-    return { conversation: conversation, replies: [say("that is a picture, not the file to send. send the document, video or audio.")] };
+    return { conversation: conversation, replies: [say("That is a picture. Send the file you want renamed, not a picture.")] };
   }
   let typed = file["file_name"];
   if (typed == nil) {
@@ -57,7 +70,7 @@ fn take_file(conversation, message) {
     size = 0;
   }
   let draft = draft_of(file["file_id"], file["media"], typed, size);
-  return at_step(conversation, "name", draft, "got " + typed + ", " + str(size) + " bytes. what should it be called? (send /skip to keep " + typed + ")");
+  return at_step(conversation, "name", draft, "Got " + typed + " (" + size_text(size) + "). What should it be called? Send /skip to keep " + typed + ".");
 }
 
 fn take_name(conversation, text) {
@@ -67,7 +80,7 @@ fn take_name(conversation, text) {
       draft["typed_name"] = text;
     }
   }
-  return at_step(conversation, "prefix", draft, "prefix to put in front of the name? (send /skip for none)");
+  return at_step(conversation, "prefix", draft, "Prefix in front of the name? Send /skip for none.\nSo far: " + journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]));
 }
 
 fn take_prefix(conversation, text) {
@@ -75,7 +88,7 @@ fn take_prefix(conversation, text) {
   if (trim(text) != "/skip") {
     draft["prefix"] = text;
   }
-  return at_step(conversation, "suffix", draft, "suffix to put before the extension? (send /skip for none)");
+  return at_step(conversation, "suffix", draft, "Suffix before the extension? Send /skip for none.\nSo far: " + journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]));
 }
 
 fn take_suffix(conversation, text) {
@@ -83,7 +96,7 @@ fn take_suffix(conversation, text) {
   if (trim(text) != "/skip") {
     draft["suffix"] = text;
   }
-  return at_step(conversation, "thumbnail", draft, "send a photo to use as the thumbnail, or /skip for none.");
+  return at_step(conversation, "thumbnail", draft, "Send a photo to use as the thumbnail, or /skip for none.\nSo far: " + journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]));
 }
 
 fn take_thumbnail(conversation, message, text) {
@@ -92,14 +105,14 @@ fn take_thumbnail(conversation, message, text) {
   if (file != nil) {
     if (file["media"] == "photo") {
       draft["thumbnail"] = file["file_id"];
-      return at_step(conversation, "kind", draft, "thumbnail kept. send it as a document, a video or an audio file?");
+      return at_step(conversation, "kind", draft, "Thumbnail kept. Send it as a document, a video or an audio file?");
     }
-    return { conversation: conversation, replies: [say("that is not a picture. send a photo for the thumbnail, or /skip for none.")] };
+    return { conversation: conversation, replies: [say("That is not a picture. Send a photo for the thumbnail, or /skip for none.")] };
   }
   if (text == "/skip") {
-    return at_step(conversation, "kind", draft, "no thumbnail. send it as a document, a video or an audio file?");
+    return at_step(conversation, "kind", draft, "No thumbnail. Send it as a document, a video or an audio file?");
   }
-  return { conversation: conversation, replies: [say("send a photo for the thumbnail, or /skip for none.")] };
+  return { conversation: conversation, replies: [say("Send a photo for the thumbnail, or /skip for none.")] };
 }
 
 fn known_kind(text) {
@@ -113,7 +126,7 @@ fn known_kind(text) {
 
 fn take_kind(conversation, text) {
   if (!known_kind(text)) {
-    return { conversation: conversation, replies: [say("say document, video or audio.")] };
+    return { conversation: conversation, replies: [say("Send it as a document, a video or an audio file?")] };
   }
   let draft = conversation["draft"];
   draft["media"] = text;
@@ -127,12 +140,12 @@ export fn summary(draft) {
   }
   let name = journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]);
   let parts = journal.parts_for(draft["size"], draft["part_size"]);
-  return "name: " + name + "\nprefix: " + draft["prefix"] + "\nsuffix: " + draft["suffix"] + "\nthumbnail: " + thumbnail + "\nsent as: " + draft["media"] + "\nsize: " + str(draft["size"]) + " bytes in " + str(parts) + " part(s)\n/yes to queue it, /no to drop it.";
+  return "Ready to send:\nname: " + name + "\nprefix: " + draft["prefix"] + "\nsuffix: " + draft["suffix"] + "\nthumbnail: " + thumbnail + "\nas: " + draft["media"] + "\nsize: " + size_text(draft["size"]) + " in " + str(parts) + " part(s)\nSend /yes to queue it, /no to drop it.";
 }
 
 fn dropped(conversation) {
   let next = begin(conversation["directory"], conversation["chat"], conversation["user"]);
-  return { conversation: next, replies: [say("dropped it. send me another file when you are ready.")] };
+  return { conversation: next, replies: [say("Dropped it. Send me another file when you are ready.")] };
 }
 
 fn next_id(directory, chat) {
@@ -148,7 +161,7 @@ fn take_confirm(conversation, text) {
     return dropped(conversation);
   }
   if (text != "/yes") {
-    return { conversation: conversation, replies: [say("say /yes to queue it or /no to drop it.")] };
+    return { conversation: conversation, replies: [say("Send /yes to queue it or /no to drop it.")] };
   }
   let draft = conversation["draft"];
   let id = next_id(conversation["directory"], conversation["chat"]);
@@ -156,16 +169,20 @@ fn take_confirm(conversation, text) {
   job = journal.plan(job);
   let saved = journal.save(conversation["directory"], job);
   if (is_err(saved)) {
-    return { conversation: conversation, replies: [say("could not record the job: " + error_of(saved))] };
+    return { conversation: conversation, replies: [say("I could not record that job: " + error_of(saved))] };
   }
   let queued = { directory: conversation["directory"], chat: conversation["chat"], user: conversation["user"], step: "queued", draft: draft };
-  return { conversation: queued, replies: [say("queued " + id + " as " + job["name"] + " in " + str(len(job["parts"])) + " part(s)."), { kind: "job", id: id, name: job["name"], text: job["name"] }] };
+  let parts_text = "";
+  if (len(job["parts"]) > 1) {
+    parts_text = " in " + str(len(job["parts"])) + " parts";
+  }
+  return { conversation: queued, replies: [say("Queued " + job["name"] + parts_text + ". Sending it now."), { kind: "job", id: id, name: job["name"], text: job["name"] }] };
 }
 
 export fn handle(conversation, update) {
   let message = update.message;
   if (message == nil) {
-    return { conversation: conversation, replies: [say("I only read messages for now.")] };
+    return { conversation: conversation, replies: [say("I read messages, not anything else yet.")] };
   }
   let raw = "";
   if (message.text != nil) {
@@ -174,6 +191,9 @@ export fn handle(conversation, update) {
   let text = trim(raw);
   if (text == "/cancel") {
     return dropped(conversation);
+  }
+  if (text == "/start" or text == "/help") {
+    return { conversation: conversation, replies: [say("Send me a file and I send it back renamed. You choose the name, a prefix, a suffix, a thumbnail, and whether it goes as a document, a video or an audio file. Send /cancel any time to start over.")] };
   }
   let step = conversation["step"];
   if (step == "file") {
@@ -197,7 +217,7 @@ export fn handle(conversation, update) {
   if (step == "confirm") {
     return take_confirm(conversation, text);
   }
-  return { conversation: conversation, replies: [say("that job is already queued. send me another file to start again.")] };
+  return { conversation: conversation, replies: [say("That one is already queued. Send me another file to start again.")] };
 }
 
 export fn resume(directory, id) {
