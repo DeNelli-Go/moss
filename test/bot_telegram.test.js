@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -321,6 +321,43 @@ test("the bot runs as a bot: it listens, answers the conversation and sends the 
     assert.equal(documents.length, 1, "the queued job should have been sent in the same run");
     assert.match(documents[0].body, /filename="Nelli - holiday 2026 1080p\.MP4"/);
     assert.match(documents[0].body, /0123456789/);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
+
+test("the journals go where the environment points, so a mounted volume can hold them", async () => {
+  const volume = "/tmp/moss-bot-volume";
+  rmSync(volume, { recursive: true, force: true });
+  rmSync("/tmp/rename-bot-jobs", { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "700");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    text(1, "/start"),
+    document("file-b", "Beach Clip.MKV", 10),
+    text(3, "beach 2026.MP4"),
+    text(4, "Nelli - "),
+    text(5, " 720p"),
+    text(6, "/skip"),
+    text(7, "video"),
+    text(8, "/yes"),
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "examples", "rename_bot.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}`, TELEGRAM_BOT_TOKEN: "test-token", RENAME_BOT_ROUNDS: "3", RENAME_BOT_JOBS: volume },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    const journals = readdirSync(volume).filter((name) => name.endsWith(".json"));
+    assert.equal(journals.length, 1, "the queued job should be written under the directory the environment names");
+    assert.equal(existsSync("/tmp/rename-bot-jobs"), false, "nothing should be written to the default place when the environment overrides it");
   } finally {
     fake.kill("SIGKILL");
   }

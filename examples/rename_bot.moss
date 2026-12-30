@@ -8,6 +8,10 @@ let token = str(env("TELEGRAM_BOT_TOKEN"));
 
 let directory = "/tmp/rename-bot-jobs";
 
+if (env("RENAME_BOT_JOBS") != nil) {
+  directory = str(env("RENAME_BOT_JOBS"));
+}
+
 let scratch = "/tmp/rename-bot-scratch";
 
 unwrap(make_dir(scratch));
