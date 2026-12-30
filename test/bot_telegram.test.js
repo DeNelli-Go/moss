@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+
+const directory = "/tmp/moss-fake-telegram";
+const journal = "/tmp/moss-bot-telegram";
+const driver = join(process.cwd(), "test", "fixtures", "bot", "drive_bot.moss");
+const server = join(process.cwd(), "test", "fixtures", "bot", "fake_telegram.moss");
+
+const document = (id, name, size) => ({
+  update_id: 1,
+  message: { message_id: 1, date: 100, chat: { id: "chat9", type: "private" }, from: { id: "u9" }, document: { file_id: id, file_name: name, file_size: size } },
+});
+const text = (id, body) => ({
+  update_id: id,
+  message: { message_id: id, date: 100, chat: { id: "chat9", type: "private" }, from: { id: "u9" }, text: body },
+});
+const photo = (id, fileId, size) => ({
+  update_id: id,
+  message: { message_id: id, date: 100, chat: { id: "chat9" }, from: { id: "u9" }, photo: [{ file_id: "small", file_size: 10 }, { file_id: fileId, file_size: size }] },
+});
+
+const freePort = () => 9000 + Math.floor(Math.random() * 900);
+
+const startFake = (port) => new Promise((done, fail) => {
+  const child = spawn(process.execPath, ["bin/moss.js", "--serve", server], {
+    cwd: process.cwd(),
+    env: { ...process.env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let seen = "";
+  const look = (chunk) => {
+    seen += chunk.toString("utf8");
+    if (seen.includes("listening")) done(child);
+  };
+  child.stdout.on("data", look);
+  child.stderr.on("data", look);
+  child.on("exit", (code) => fail(new Error(`the fake telegram exited with ${code}: ${seen}`)));
+  const giveUp = setTimeout(() => fail(new Error(`the fake telegram did not start: ${seen}`)), 20000);
+  giveUp.unref();
+  child.on("exit", () => clearTimeout(giveUp));
+  child.on("spawn", () => {});
+});
+
+const drive = (port) => new Promise((done, fail) => {
+  const child = spawn(process.execPath, ["bin/moss.js", driver], {
+    cwd: process.cwd(),
+    env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (chunk) => {
+    out += chunk.toString("utf8");
+  });
+  child.stderr.on("data", (chunk) => {
+    err += chunk.toString("utf8");
+  });
+  child.on("exit", (code) => (code === 0 ? done(out) : fail(new Error(`the bot exited with ${code}: ${err || out}`))));
+});
+
+test("the bot runs on getUpdates and answers on sendMessage, and the job it queues is on disk", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  rmSync(journal, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    document("file-a", "Holiday Clip.MKV", 3000000000),
+    text(2, "holiday 2026.MP4"),
+    text(3, "Nelli - "),
+    text(4, " 1080p"),
+    photo(5, "thumb-9", 32000),
+    text(6, "video"),
+    text(7, "/yes"),
+  ]));
+  const fake = await startFake(port);
+  try {
+    const output = (await drive(port)).trimEnd().split("\n");
+    assert.equal(output[0], "step queued");
+    assert.equal(output[1], "sent 8");
+    assert.equal(output[2], "failures 0");
+    assert.equal(output[3], "last Nelli - holiday 2026 1080p.MP4");
+    assert.equal(output[4], "job jobchat9-1");
+
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(calls.length, 7, "every text reply should have gone out over sendMessage");
+    assert.ok(calls.every((call) => call.chat === "chat9"));
+    assert.match(calls[calls.length - 1].text, /^queued jobchat9-1 as Nelli - holiday 2026 1080p\.MP4/);
+    assert.match(calls[0].text, /^got Holiday Clip\.MKV/);
+
+    const record = JSON.parse(readFileSync(join(journal, "jobchat9-1.json"), "utf8"));
+    assert.equal(record.name, "Nelli - holiday 2026 1080p.MP4");
+    assert.equal(record.thumbnail, "thumb-9");
+    assert.equal(record.source, "file-a");
+    assert.equal(record.chat, "chat9");
+    assert.ok(existsSync(join(journal, "jobchat9-1.json")));
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});

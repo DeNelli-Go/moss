@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**the bot on the wire, against a fake telegram**
+
+- `lib/bot_telegram.moss` is the sender behind the sender interface that actually talks: text replies go out
+  through the existing `lib/telegram.moss` `sendMessage`, and `pump` runs one `getUpdates` round through the
+  conversation state machine and hands back the next offset. A failure to send is kept as a failure with its
+  reason rather than dropped, so a lost reply is visible.
+- `test/fixtures/bot/fake_telegram.moss` is a real server in another process speaking `getUpdates` and
+  `sendMessage` at `TELEGRAM_API_BASE`, recording every call it receives. `test/bot_telegram.test.js` drives
+  the whole bot through it: a document in, a typed name, a prefix, a suffix, a thumbnail, the video choice and
+  a confirmation, then reads the seven texts the fake received and the job file the bot left on disk.
+- Nothing here reaches Telegram: the token is a fixture string and the base URL points at the fake.
+
 **sockets on both engines**
 
 - `tcp_connect(host, port, timeout_ms)`, `tcp_send(handle, bytes)`, `tcp_recv(handle, timeout_ms)` and

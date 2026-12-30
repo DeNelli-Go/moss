@@ -1,0 +1,49 @@
+module bot_telegram;
+import "telegram.moss" as telegram;
+import "bot.moss" as bot;
+
+export fn sender(token) {
+  return { mode: "telegram", token: token, sent: [], failures: [] };
+}
+
+fn failed(outbox, chat, reason) {
+  return { mode: "telegram", token: outbox["token"], sent: outbox["sent"], failures: outbox["failures"] + [{ chat: chat, reason: reason }] };
+}
+
+export fn deliver(outbox, chat, reply) {
+  if (reply["kind"] == "text") {
+    let sent = telegram.send_message(outbox["token"], chat, reply["text"]);
+    if (is_err(sent)) {
+      return failed(outbox, chat, error_of(sent));
+    }
+    return { mode: "telegram", token: outbox["token"], sent: outbox["sent"] + [{ chat: chat, kind: "text", text: reply["text"] }], failures: outbox["failures"] };
+  }
+  return { mode: "telegram", token: outbox["token"], sent: outbox["sent"] + [{ chat: chat, kind: reply["kind"], text: reply["text"], id: reply["id"] }], failures: outbox["failures"] };
+}
+
+export fn deliver_all(outbox, chat, replies) {
+  let state = outbox;
+  for (reply in replies) {
+    state = deliver(state, chat, reply);
+  }
+  return state;
+}
+
+export fn pump(conversation, outbox, offset) {
+  let token = outbox["token"];
+  let updates = telegram.get_updates(token, offset, 0);
+  if (is_err(updates)) {
+    return { conversation: conversation, sender: outbox, offset: offset, seen: 0, problem: error_of(updates) };
+  }
+  let list = unwrap(updates);
+  let state = conversation;
+  let state_outbox = outbox;
+  let next = offset;
+  for (update in list) {
+    next = update["update_id"] + 1;
+    let answer = bot.handle(state, update);
+    state = answer["conversation"];
+    state_outbox = deliver_all(state_outbox, state["chat"], answer["replies"]);
+  }
+  return { conversation: state, sender: state_outbox, offset: next, seen: len(list), problem: nil };
+}
