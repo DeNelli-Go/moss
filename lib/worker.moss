@@ -1,0 +1,91 @@
+module worker;
+import "journal.moss" as journal;
+
+export fn fake_sender(fail_at) {
+  return { mode: "fake", calls: [], next_id: 1, fail_at: fail_at };
+}
+
+export fn deliver(sender, job, part, data) {
+  let index = part["index"];
+  if (sender["fail_at"] == index) {
+    return err("the fake telegram refused part " + str(index));
+  }
+  let hash = base64_encode(sha256(data));
+  push(sender["calls"], { index: index, offset: part["offset"], length: len(data), hash: hash });
+  let id = sender["next_id"];
+  sender["next_id"] = id + 1;
+  return ok({ message_id: id, hash: hash });
+}
+
+fn slice_of(content, part) {
+  let start = part["offset"];
+  let end = start + part["length"];
+  if (end > len(content)) {
+    end = len(content);
+  }
+  return bytes_slice(content, start, end);
+}
+
+export fn run(directory, id, sender) {
+  let found = journal.load(directory, id);
+  if (is_err(found)) {
+    return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(found) };
+  }
+  let job = unwrap(found);
+  let read = read_bytes(job["source"]);
+  if (is_err(read)) {
+    return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(read) };
+  }
+  let content = unwrap(read);
+  let sent = 0;
+  let failed = 0;
+  let problem = nil;
+  let going = true;
+  while (going) {
+    let next = journal.next_part(job);
+    if (is_err(next)) {
+      going = false;
+    } else {
+      let index = unwrap(next);
+      let part = unwrap(journal.part(job, index));
+      let answer = deliver(sender, job, part, slice_of(content, part));
+      if (is_err(answer)) {
+        job = unwrap(journal.mark_failed(job, index, error_of(answer)));
+        failed = failed + 1;
+        problem = error_of(answer);
+        going = false;
+      } else {
+        let receipt = unwrap(answer);
+        job = unwrap(journal.mark_sent(job, index, receipt["message_id"], receipt["hash"]));
+        sent = sent + 1;
+      }
+    }
+  }
+  let saved = journal.save(directory, job);
+  if (is_err(saved)) {
+    problem = error_of(saved);
+  }
+  return { id: id, sent: sent, failed: failed, finished: journal.finished(job), problem: problem };
+}
+
+export fn pending(directory) {
+  let waiting = [];
+  for (id in journal.list(directory)) {
+    let found = journal.load(directory, id);
+    if (is_ok(found)) {
+      let job = unwrap(found);
+      if (!journal.finished(job)) {
+        push(waiting, id);
+      }
+    }
+  }
+  return waiting;
+}
+
+export fn run_all(directory, sender) {
+  let results = [];
+  for (id in pending(directory)) {
+    push(results, run(directory, id, sender));
+  }
+  return results;
+}
