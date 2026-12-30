@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**one pass from a message to a sent document**
+
+- `worker.deliver_job(directory, id, token, scratch)` closes the bot's loop: it resolves the job's source - a
+  local path stays as it is, a Telegram file id is downloaded into the scratch directory - and runs the same
+  part loop with a telegram sender, so there is one loop and not two. Each slice goes out as a multipart
+  document and its message id comes back into the journal.
+- `send_document` now takes the name to send. The file on disk is a scratch part, so without it the recipient
+  would see `part-0.bin`, and before that the whole scratch path; the worker builds the name from the journal's
+  own rule, `clip part 1 of 3.mp4`. With no name given the fallback is the file's base name.
+- The tests drive the whole thing against the fake: a file id, a download, three parts, three documents with the
+  right payloads, names and captions, ids 100 to 102 in the journal, a second pass that sends nothing, and one
+  test that starts from a Telegram message, queues the job through the conversation and ends with the document
+  sent in a single pass.
+- Still not done, and not claimed: no message has been sent to the real Telegram. The bot token sits in the
+  vault and sandbox access on it is waiting for the user to allow it.
+
 **the worker sends a job's parts and remembers which ones landed**
 
 - `lib/worker.moss`: `run(directory, id, sender)` reads the source once, slices each part at the offset the

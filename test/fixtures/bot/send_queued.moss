@@ -1,0 +1,19 @@
+import "../../../lib/journal.moss" as journal;
+import "../../../lib/worker.moss" as worker;
+
+let directory = "/tmp/moss-bot-telegram";
+let scratch = "/tmp/moss-bot-scratch";
+unwrap(make_dir(scratch));
+
+let queued = worker.pending(directory);
+print "queued " + str(len(queued));
+
+let result = worker.deliver_job(directory, queued[0], "test-token", scratch);
+print "sent " + str(result["sent"]);
+print "failed " + str(result["failed"]);
+print "finished " + str(result["finished"]);
+print "problem " + str(result["problem"]);
+
+let back = unwrap(journal.load(directory, queued[0]));
+print "name " + back["name"];
+print "part state " + back["parts"][0]["state"];
