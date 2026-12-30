@@ -14,6 +14,9 @@ here is measured against the reference engine in `src/`, not against an ideal.
   `moss-rs does not know NAME yet` for everything else. A program that runs in the playground and uses
   `read_file`, `http_get` or `sha256` will work in the CLI and fail there. That is a real boundary, not a
   bug to report twice.
+- Sockets are the same boundary in a different place: `tcp_connect` and its three siblings live in
+  `sockets.rs`, which the wasm lib does not compile, so the playground has no sockets. In the JavaScript
+  engine they need the command line too, because each connection is a helper process.
 
 ## Modules
 
