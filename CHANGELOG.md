@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**the bot speaks like a bot, and runs like one**
+
+- `examples/rename_bot.moss` is the entry point: it polls `getUpdates`, keeps one conversation per chat,
+  answers each update, and after every round sends whatever jobs are pending, so a file that is confirmed in
+  the chat goes out in the same process without a second program. `RENAME_BOT_ROUNDS` bounds it for tests.
+- The messages were rewritten for someone who has never seen the bot: `/start` says what it does in two
+  sentences, every step is a sentence with a capital letter, the file size is the size a person reads
+  ("5 GB", decimal units like Telegram's own), and the prefix, suffix and thumbnail steps show the name so far
+  instead of asking the user to hold it in their head. "Queued jobchat9-1 as ..." is now "Queued Nelli -
+  holiday 2026 1080p.MP4 in 3 parts. Sending it now." - the job id stays in the journal where it belongs.
+- A test drives the entry point itself against the fake: `/start`, a file, a name, a prefix, a suffix, no
+  thumbnail, the video choice and a confirmation, then checks the eight replies the fake received and the one
+  document that went out in the same run, with the name the recipient sees.
+
 **one pass from a message to a sent document**
 
 - `worker.deliver_job(directory, id, token, scratch)` closes the bot's loop: it resolves the job's source - a

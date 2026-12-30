@@ -111,8 +111,8 @@ test("the bot runs on getUpdates and answers on sendMessage, and the job it queu
     const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
     assert.equal(calls.length, 7, "every text reply should have gone out over sendMessage");
     assert.ok(calls.every((call) => call.chat === "chat9"));
-    assert.match(calls[calls.length - 1].text, /^queued jobchat9-1 as Nelli - holiday 2026 1080p\.MP4/);
-    assert.match(calls[0].text, /^got Holiday Clip\.MKV/);
+    assert.match(calls[calls.length - 1].text, /^Queued Nelli - holiday 2026 1080p\.MP4 in 2 parts\. Sending it now\.$/);
+    assert.match(calls[0].text, /^Got Holiday Clip\.MKV \(3 GB\)/);
 
     const record = JSON.parse(readFileSync(join(journal, "jobchat9-1.json"), "utf8"));
     assert.equal(record.name, "Nelli - holiday 2026 1080p.MP4");
@@ -275,6 +275,52 @@ test("a message that queues a job ends with the document sent, in one pass", asy
     assert.match(documents[0].body, /filename="holiday 2026\.MP4"/);
     assert.match(documents[0].body, /0123456789/);
     assert.equal(documents[0].has_chat, true);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
+
+test("the bot runs as a bot: it listens, answers the conversation and sends the file", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  rmSync(journal, { recursive: true, force: true });
+  rmSync("/tmp/rename-bot-jobs", { recursive: true, force: true });
+  rmSync("/tmp/rename-bot-scratch", { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "900");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    text(1, "/start"),
+    document("file-a", "Holiday Clip.MKV", 10),
+    text(3, "holiday 2026.MP4"),
+    text(4, "Nelli - "),
+    text(5, " 1080p"),
+    text(6, "/skip"),
+    text(7, "video"),
+    text(8, "/yes"),
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "examples", "rename_bot.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}`, TELEGRAM_BOT_TOKEN: "test-token", RENAME_BOT_ROUNDS: "3" },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    assert.match(answer.stdout, /rename bot listening/);
+
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const texts = calls.filter((call) => call.kind === undefined).map((call) => call.text);
+    assert.equal(texts.length, 8, "the greeting and every step should be answered");
+    assert.match(texts[0], /^Send me a file and I send it back renamed/);
+    assert.match(texts[texts.length - 1], /^Queued Nelli - holiday 2026 1080p\.MP4\. Sending it now\.$/);
+
+    const documents = calls.filter((call) => call.kind === "document");
+    assert.equal(documents.length, 1, "the queued job should have been sent in the same run");
+    assert.match(documents[0].body, /filename="Nelli - holiday 2026 1080p\.MP4"/);
+    assert.match(documents[0].body, /0123456789/);
   } finally {
     fake.kill("SIGKILL");
   }

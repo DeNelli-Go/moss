@@ -1,0 +1,62 @@
+import "../lib/bot.moss" as bot;
+import "../lib/bot_telegram.moss" as wire;
+import "../lib/worker.moss" as worker;
+import "../lib/telegram.moss" as telegram;
+
+let token = str(env("TELEGRAM_BOT_TOKEN"));
+
+let directory = "/tmp/rename-bot-jobs";
+
+let scratch = "/tmp/rename-bot-scratch";
+
+unwrap(make_dir(scratch));
+
+let most = 1000000;
+
+if (env("RENAME_BOT_ROUNDS") != nil) {
+  most = num(str(env("RENAME_BOT_ROUNDS")));
+}
+
+let conversations = {};
+
+let offset = 0;
+
+let rounds = 0;
+
+print "rename bot listening";
+
+while (rounds < most) {
+  rounds = rounds + 1;
+  let updates = telegram.get_updates(token, offset, 20);
+  if (is_err(updates)) {
+    print "could not reach telegram: " + error_of(updates);
+    sleep(1000);
+    continue;
+  }
+  for (update in unwrap(updates)) {
+    offset = update["update_id"] + 1;
+    let message = update["message"];
+    if (message == nil) {
+      continue;
+    }
+    let chat = str(message["chat"]["id"]);
+    let conversation = bot.begin(directory, chat, str(message["from"]["id"]));
+    if (has(conversations, chat)) {
+      conversation = conversations[chat];
+    }
+    let answer = bot.handle(conversation, update);
+    conversations[chat] = answer["conversation"];
+    let outbox = wire.deliver_all(wire.sender(token), chat, answer["replies"]);
+    if (len(outbox["failures"]) > 0) {
+      print "could not answer " + chat + ": " + outbox["failures"][0]["reason"];
+    }
+  }
+  for (id in worker.pending(directory)) {
+    let done = worker.deliver_job(directory, id, token, scratch);
+    if (done["problem"] != nil) {
+      print "job " + id + " failed: " + done["problem"];
+    }
+  }
+}
+
+print "rounds " + str(rounds);
