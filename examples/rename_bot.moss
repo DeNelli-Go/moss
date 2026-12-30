@@ -27,7 +27,12 @@ while (rounds < most) {
   rounds = rounds + 1;
   let updates = telegram.get_updates(token, offset, 20);
   if (is_err(updates)) {
-    print "could not reach telegram: " + error_of(updates);
+    let reason = error_of(updates);
+    if (contains(reason, "409") or contains(reason, "terminated by other")) {
+      print "another copy of this bot is polling the same token, so this one stops: " + reason;
+      break;
+    }
+    print "could not reach telegram: " + reason;
     sleep(1000);
     continue;
   }
