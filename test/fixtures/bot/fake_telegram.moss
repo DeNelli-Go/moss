@@ -1,0 +1,41 @@
+let directory = "/tmp/moss-fake-telegram";
+let port = num(trim(unwrap(read_file(directory + "/port.txt"))));
+
+fn queued() {
+  return unwrap(parse_json(unwrap(read_file(directory + "/updates.json"))));
+}
+
+fn remember(value) {
+  append_file(directory + "/calls.jsonl", json_stringify(value) + "\n");
+  return value;
+}
+
+fn answer(value) {
+  return { status: 200, body: json_stringify(value), type: "application/json" };
+}
+
+fn handle(req) {
+  if (contains(req.path, "/getUpdates")) {
+    let asked = unwrap(parse_json(req.body));
+    let offset = 0;
+    if (asked["offset"] != nil) {
+      offset = asked["offset"];
+    }
+    let pending = [];
+    for (update in queued()) {
+      if (update["update_id"] >= offset) {
+        push(pending, update);
+      }
+    }
+    return answer({ ok: true, result: pending });
+  }
+  if (contains(req.path, "/sendMessage")) {
+    let asked = unwrap(parse_json(req.body));
+    remember({ chat: asked["chat_id"], text: asked["text"] });
+    return answer({ ok: true, result: { message_id: floor(clock()), date: 100, chat: { id: asked["chat_id"] } } });
+  }
+  return { status: 404, body: "{}", type: "application/json" };
+}
+
+print "listening";
+serve(port, handle);

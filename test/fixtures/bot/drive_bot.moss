@@ -1,0 +1,33 @@
+import "../../../lib/bot.moss" as bot;
+import "../../../lib/bot_telegram.moss" as wire;
+
+let journal = "/tmp/moss-bot-telegram";
+let token = "test-token";
+
+let conversation = bot.begin(journal, "chat9", "u9");
+let outbox = wire.sender(token);
+let offset = 0;
+let rounds = 0;
+
+while (rounds < 20) {
+  let turn = wire.pump(conversation, outbox, offset);
+  if (turn["problem"] != nil) {
+    print "problem " + turn["problem"];
+    break;
+  }
+  if (turn["seen"] == 0) {
+    break;
+  }
+  conversation = turn["conversation"];
+  outbox = turn["sender"];
+  offset = turn["offset"];
+  rounds = rounds + 1;
+}
+
+print "step " + conversation["step"];
+print "sent " + str(len(outbox["sent"]));
+print "failures " + str(len(outbox["failures"]));
+if (len(outbox["sent"]) > 0) {
+  print "last " + outbox["sent"][len(outbox["sent"]) - 1]["text"];
+  print "job " + outbox["sent"][len(outbox["sent"]) - 1]["id"];
+}
