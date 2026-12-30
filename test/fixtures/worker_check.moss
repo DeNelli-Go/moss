@@ -1,0 +1,63 @@
+import "../../lib/journal.moss" as journal;
+import "../../lib/worker.moss" as worker;
+
+let directory = "/tmp/moss-worker-check";
+let source = "/tmp/moss-worker-source.bin";
+
+let content = "";
+let index = 0;
+while (index < 250) {
+  content = content + "abcdefghij";
+  index = index + 1;
+}
+unwrap(write_file(source, content));
+
+let job = journal.create("jobw1", source, "clip.mp4", "[p] ", "", nil, 2500, 1000, "chat1", "u1");
+job = journal.plan(job);
+unwrap(journal.save(directory, job));
+
+let sender = worker.fake_sender(-1);
+let first = worker.run(directory, "jobw1", sender);
+print "first sent " + str(first["sent"]);
+print "first failed " + str(first["failed"]);
+print "first finished " + str(first["finished"]);
+print "first calls " + str(len(sender["calls"]));
+for (call in sender["calls"]) {
+  print "call " + str(call["index"]) + " " + str(call["offset"]) + " " + str(call["length"]) + " " + call["hash"];
+}
+
+let back = unwrap(journal.load(directory, "jobw1"));
+print "reloaded sent " + str(journal.sent_count(back));
+print "reloaded finished " + str(journal.finished(back));
+print "reloaded name " + back["name"];
+
+let again = worker.run(directory, "jobw1", worker.fake_sender(-1));
+print "second run sent " + str(again["sent"]);
+print "second run finished " + str(again["finished"]);
+
+let second = journal.create("jobw2", source, "other.mp4", "", "", nil, 2500, 1000, "chat2", "u2");
+second = journal.plan(second);
+unwrap(journal.save(directory, second));
+
+let stuck = worker.fake_sender(1);
+let partial = worker.run(directory, "jobw2", stuck);
+print "partial sent " + str(partial["sent"]);
+print "partial failed " + str(partial["failed"]);
+print "partial finished " + str(partial["finished"]);
+print "partial problem " + partial["problem"];
+
+let reloaded = unwrap(journal.load(directory, "jobw2"));
+print "partial reloaded sent " + str(journal.sent_count(reloaded));
+
+let waiting = worker.pending(directory);
+print "pending " + str(len(waiting));
+
+let healed = worker.run_all(directory, worker.fake_sender(-1));
+print "run_all jobs " + str(len(healed));
+print "run_all first sent " + str(healed[0]["sent"]);
+print "run_all finished " + str(healed[0]["finished"]);
+
+let after = unwrap(journal.load(directory, "jobw2"));
+print "after sent " + str(journal.sent_count(after));
+print "after finished " + str(journal.finished(after));
+print "still pending " + str(len(worker.pending(directory)));

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**the worker sends a job's parts and remembers which ones landed**
+
+- `lib/worker.moss`: `run(directory, id, sender)` reads the source once, slices each part at the offset the
+  journal recorded, hands it to the sender behind an interface, and writes the message id and the part's
+  sha256 back through `journal.mark_sent`. A part that fails is marked failed with its reason and the attempt
+  count, the run stops there, and the job stays on disk so the next run picks up at that part. A second run
+  over a finished job sends nothing.
+- `pending(directory)` lists jobs that are not finished and `run_all(directory, sender)` resumes each of them,
+  which is the loop a bot runs on a timer.
+- `test/worker.test.js` proves the offsets, the lengths and the bytes: the hashes the worker records are
+  compared against node's own sha256 of the expected slices, so this is not the engine agreeing with itself.
+  It also covers a failed part (sent 1, failed 1, problem recorded, still pending), the resume from that
+  point, and a finished job sending nothing.
+- The worker takes a local source path. A job queued by the bot records the Telegram file id instead, so the
+  download step that turns one into the other is the next piece, not something this merge claims.
+
 **the bot on the wire, against a fake telegram**
 
 - `lib/bot_telegram.moss` is the sender behind the sender interface that actually talks: text replies go out
