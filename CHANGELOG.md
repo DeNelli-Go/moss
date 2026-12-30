@@ -12,6 +12,10 @@
   ("5 GB", decimal units like Telegram's own), and the prefix, suffix and thumbnail steps show the name so far
   instead of asking the user to hold it in their head. "Queued jobchat9-1 as ..." is now "Queued Nelli -
   holiday 2026 1080p.MP4 in 3 parts. Sending it now." - the job id stays in the journal where it belongs.
+- A conversation is saved to `chat-<id>.json` after every message and loaded at the start of the next one,
+  so a bot that restarts between "here is the file" and "call it this" does not lose the file and ask again.
+  `bot.save_conversation` and `bot.load_conversation` are the two calls; the entry point uses them, and a test
+  runs three separate processes through one conversation to prove it.
 - A test drives the entry point itself against the fake: `/start`, a file, a name, a prefix, a suffix, no
   thumbnail, the video choice and a confirmation, then checks the eight replies the fake received and the one
   document that went out in the same run, with the name the recipient sees.
