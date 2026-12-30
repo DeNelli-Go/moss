@@ -272,7 +272,7 @@ test("a message that queues a job ends with the document sent, in one pass", asy
     const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
     const documents = calls.filter((call) => call.kind === "document");
     assert.equal(documents.length, 1);
-    assert.match(documents[0].body, /filename="holiday 2026 part 1 of 1\.MP4"/);
+    assert.match(documents[0].body, /filename="holiday 2026\.MP4"/);
     assert.match(documents[0].body, /0123456789/);
     assert.equal(documents[0].has_chat, true);
   } finally {
