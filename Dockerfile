@@ -2,12 +2,12 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-COPY package.json ./
 COPY bin ./bin
 COPY src ./src
 COPY lib ./lib
-COPY examples/telegram_bot.moss ./examples/telegram_bot.moss
+COPY examples ./examples
 
 ENV NODE_ENV=production
+ENV NODE_OPTIONS=--max-old-space-size=160
 
-CMD ["node", "bin/moss.js", "examples/telegram_bot.moss"]
+CMD ["node", "bin/moss.js", "examples/rename_bot.moss"]
