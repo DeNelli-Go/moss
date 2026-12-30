@@ -17,9 +17,15 @@ fn deliver_telegram(sender, job, part, data) {
   if (is_err(written)) {
     return err(error_of(written));
   }
-  let caption = job["name"] + " part " + str(index + 1) + " of " + str(len(job["parts"]));
-  let pieces = journal.split_name(job["name"]);
-  let label = pieces["stem"] + " part " + str(index + 1) + " of " + str(len(job["parts"])) + pieces["extension"];
+  let count = len(job["parts"]);
+  let caption = job["name"];
+  let label = job["name"];
+  if (count > 1) {
+    let tail = " part " + str(index + 1) + " of " + str(count);
+    let pieces = journal.split_name(job["name"]);
+    caption = job["name"] + tail;
+    label = pieces["stem"] + tail + pieces["extension"];
+  }
   let sent = telegram.send_document(sender["token"], job["chat"], path, caption, label);
   if (is_err(sent)) {
     return err(error_of(sent));
