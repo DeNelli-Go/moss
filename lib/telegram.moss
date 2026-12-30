@@ -30,6 +30,36 @@ export fn get_updates(token, offset, wait_seconds) -> result<any> {
   return call(token, "getUpdates", { offset: offset, timeout: wait_seconds, allowed_updates: ["message"] });
 }
 
+export fn get_file(token, file_id) -> result<any> {
+  return call(token, "getFile", { file_id: file_id });
+}
+
+export fn file_url(token, file_path) {
+  return api_base() + "/file/bot" + token + "/" + file_path;
+}
+
+export fn download(token, file_id, path) -> result<number> {
+  let asked = get_file(token, file_id);
+  if (is_err(asked)) {
+    return err(error_of(asked));
+  }
+  let info = unwrap(asked);
+  let answer = http_get_bytes(file_url(token, info["file_path"]), {});
+  if (is_err(answer)) {
+    return err(error_of(answer));
+  }
+  let body = unwrap(answer);
+  if (body["status"] != 200) {
+    return err("telegram answered the file download with " + str(body["status"]));
+  }
+  let data = body["body"];
+  let written = write_bytes(path, data);
+  if (is_err(written)) {
+    return err(error_of(written));
+  }
+  return ok(len(data));
+}
+
 export fn send_message(token, chat_id, text) -> result<any> {
   return call(token, "sendMessage", { chat_id: chat_id, text: text });
 }
