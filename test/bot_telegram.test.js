@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { join } from "node:path";
 
@@ -120,6 +120,29 @@ test("the bot runs on getUpdates and answers on sendMessage, and the job it queu
     assert.equal(record.source, "file-a");
     assert.equal(record.chat, "chat9");
     assert.ok(existsSync(join(journal, "jobchat9-1.json")));
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
+
+test("the bot can fetch the file a queued job points at", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "updates.json"), "[]");
+  rmSync("/tmp/moss-downloaded.bin", { force: true });
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "test", "fixtures", "bot", "download.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+      encoding: "utf8",
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    assert.deepEqual(answer.stdout.trimEnd().split("\n"), ["written true", "bytes 10", "content 0123456789"]);
+    assert.equal(readFileSync("/tmp/moss-downloaded.bin", "utf8"), "0123456789");
   } finally {
     fake.kill("SIGKILL");
   }

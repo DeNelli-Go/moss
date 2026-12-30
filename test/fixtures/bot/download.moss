@@ -1,0 +1,10 @@
+import "../../../lib/telegram.moss" as telegram;
+
+let written = telegram.download("test-token", "file-a", "/tmp/moss-downloaded.bin");
+print "written " + str(is_ok(written));
+if (is_ok(written)) {
+  print "bytes " + str(unwrap(written));
+  print "content " + unwrap(read_file("/tmp/moss-downloaded.bin"));
+} else {
+  print "problem " + error_of(written);
+}

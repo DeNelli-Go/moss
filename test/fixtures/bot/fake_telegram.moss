@@ -29,6 +29,13 @@ fn handle(req) {
     }
     return answer({ ok: true, result: pending });
   }
+  if (contains(req.path, "/getFile")) {
+    let asked = unwrap(parse_json(req.body));
+    return answer({ ok: true, result: { file_id: asked["file_id"], file_size: 10, file_path: "documents/file_1.bin" } });
+  }
+  if (contains(req.path, "/file/bot")) {
+    return { status: 200, body: "0123456789", type: "application/octet-stream" };
+  }
   if (contains(req.path, "/sendMessage")) {
     let asked = unwrap(parse_json(req.body));
     remember({ chat: asked["chat_id"], text: asked["text"] });
