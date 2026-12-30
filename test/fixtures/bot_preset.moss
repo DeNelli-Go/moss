@@ -1,0 +1,41 @@
+import "../../lib/bot.moss" as bot;
+import "../../lib/preset.moss" as preset;
+
+let directory = "/tmp/moss-preset-check";
+let chat = "chatp";
+
+let conversation = bot.begin(directory, chat, "up");
+let settings = preset.load(directory, chat);
+
+let screen = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, text: "/settings" } });
+print "screen buttons " + str(len(screen["replies"][0]["buttons"]));
+print "screen says " + screen["replies"][0]["text"];
+
+let set_prefix = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, text: "/prefix Nelli" } });
+print "after prefix " + set_prefix["replies"][0]["text"];
+
+let pressed = bot.handle_callback(directory, chat, preset.load(directory, chat), "sep:prefix:dot");
+print "after dot " + pressed["replies"][0]["text"];
+
+let set_suffix = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, text: "/suffix 1080p" } });
+print "after suffix " + set_suffix["replies"][0]["text"];
+
+let spaced = bot.handle_callback(directory, chat, preset.load(directory, chat), "sep:suffix:space");
+print "after space " + spaced["replies"][0]["text"];
+
+let file_turn = bot.handle(conversation, { message: { chat: { id: chat }, from: { id: "up" }, document: { file_id: "f1", file_name: "clip.MP4", file_size: 2048 } } });
+print "file step " + file_turn["conversation"]["step"];
+
+let named = bot.handle(file_turn["conversation"], { message: { chat: { id: chat }, from: { id: "up" }, text: "holiday" } });
+print "name step " + named["conversation"]["step"];
+print "confirm says " + named["replies"][0]["text"];
+
+let done = bot.handle(named["conversation"], { message: { chat: { id: chat }, from: { id: "up" }, text: "/yes" } });
+print "queued step " + done["conversation"]["step"];
+
+let back = unwrap(bot.resume(directory, "jobchatp-1"));
+print "job name " + back["job"]["name"];
+
+let kept = preset.load(directory, chat);
+print "kept prefix " + kept["prefix"] + " " + kept["prefix_sep"];
+print "kept suffix " + kept["suffix"] + " " + kept["suffix_sep"];

@@ -1,5 +1,6 @@
 module bot;
 import "journal.moss" as journal;
+import "preset.moss" as preset;
 
 let max_part = 2000 * 1024 * 1024;
 
@@ -77,8 +78,21 @@ fn take_name(conversation, text) {
   let draft = conversation["draft"];
   if (len(text) > 0) {
     if (text != "/skip") {
+      let typed = journal.split_name(text);
+      if (len(typed["extension"]) == 0) {
+        let original = journal.split_name(draft["typed_name"]);
+        text = text + original["extension"];
+      }
       draft["typed_name"] = text;
     }
+  }
+  let settings = preset.load(conversation["directory"], conversation["chat"]);
+  if (preset.has_prefix(settings) or preset.has_suffix(settings)) {
+    draft["prefix"] = preset.prefix_text(settings);
+    draft["suffix"] = preset.suffix_text(settings);
+    draft["thumbnail"] = settings["thumbnail"];
+    draft["media"] = settings["media"];
+    return at_step(conversation, "confirm", draft, summary(draft) + "\nSend /change to set the prefix, suffix or thumbnail for this file only.");
   }
   return at_step(conversation, "prefix", draft, "Prefix in front of the name? Send /skip for none.\nSo far: " + journal.named(draft["typed_name"], draft["prefix"], draft["suffix"]));
 }
@@ -157,6 +171,9 @@ fn next_id(directory, chat) {
 }
 
 fn take_confirm(conversation, text) {
+  if (text == "/change") {
+    return at_step(conversation, "prefix", conversation["draft"], "Prefix in front of the name? Send /skip for none.\nSo far: " + journal.named(conversation["draft"]["typed_name"], conversation["draft"]["prefix"], conversation["draft"]["suffix"]));
+  }
   if (text == "/no") {
     return dropped(conversation);
   }
@@ -191,6 +208,26 @@ export fn handle(conversation, update) {
   let text = trim(raw);
   if (text == "/cancel") {
     return dropped(conversation);
+  }
+  if (text == "/settings") {
+    return { conversation: conversation, replies: [settings_screen(preset.load(conversation["directory"], conversation["chat"]))] };
+  }
+  if (text == "/done") {
+    return { conversation: conversation, replies: [say("Saved. Send me a file and type only the name; I will add the rest.")] };
+  }
+  if (slice(text, 0, 7) == "/prefix") {
+    let words = trim(slice(text, 7, len(text)));
+    let settings = preset.load(conversation["directory"], conversation["chat"]);
+    settings["prefix"] = words;
+    unwrap(preset.save(conversation["directory"], conversation["chat"], settings));
+    return { conversation: conversation, replies: [settings_screen(settings)] };
+  }
+  if (slice(text, 0, 7) == "/suffix") {
+    let words = trim(slice(text, 7, len(text)));
+    let settings = preset.load(conversation["directory"], conversation["chat"]);
+    settings["suffix"] = words;
+    unwrap(preset.save(conversation["directory"], conversation["chat"], settings));
+    return { conversation: conversation, replies: [settings_screen(settings)] };
   }
   if (text == "/start" or text == "/help") {
     return { conversation: conversation, replies: [say("Send me a file and I send it back renamed. You choose the name, a prefix, a suffix, a thumbnail, and whether it goes as a document, a video or an audio file. Send /cancel any time to start over.")] };
@@ -252,6 +289,38 @@ export fn load_conversation(directory, chat, user) {
     return begin(directory, chat, user);
   }
   return unwrap(parsed);
+}
+
+export fn settings_screen(settings) {
+  let text = preset.summary(settings) + "\n\nTap a button to change it. /prefix NAME and /suffix NAME set the words, /done closes this.";
+  let buttons = [[{ text: "Prefix: space", data: "sep:prefix:space" }, { text: "Prefix: dot", data: "sep:prefix:dot" }], [{ text: "Suffix: space", data: "sep:suffix:space" }, { text: "Suffix: dot", data: "sep:suffix:dot" }], [{ text: "Document", data: "kind:document" }, { text: "Video", data: "kind:video" }, { text: "Audio", data: "kind:audio" }], [{ text: "Thumbnail: none", data: "thumb:none" }, { text: "Thumbnail: send one", data: "thumb:pick" }], [{ text: "Done", data: "settings:done" }]];
+  return { kind: "text", text: text, buttons: buttons };
+}
+
+export fn handle_callback(directory, chat, settings, data) {
+  let next = settings;
+  if (data == "sep:prefix:space" or data == "sep:prefix:dot") {
+    next["prefix_sep"] = slice(data, 11, len(data));
+  }
+  if (data == "sep:suffix:space" or data == "sep:suffix:dot") {
+    next["suffix_sep"] = slice(data, 11, len(data));
+  }
+  if (data == "kind:document" or data == "kind:video" or data == "kind:audio") {
+    next["media"] = slice(data, 5, len(data));
+  }
+  if (data == "thumb:none") {
+    next["thumbnail"] = nil;
+  }
+  if (data == "thumb:pick") {
+    unwrap(preset.save(directory, chat, next));
+    return { settings: next, waiting: true, replies: [{ kind: "text", text: "Send me a photo and I will keep it as the thumbnail for every file." }] };
+  }
+  if (data == "settings:done") {
+    unwrap(preset.save(directory, chat, next));
+    return { settings: next, waiting: false, replies: [{ kind: "text", text: "Saved. Send me a file and type only the name; I will add the rest." }] };
+  }
+  unwrap(preset.save(directory, chat, next));
+  return { settings: next, waiting: false, replies: [settings_screen(next)] };
 }
 
 export fn fake_sender() {
