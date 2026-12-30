@@ -17,8 +17,6 @@ if (env("RENAME_BOT_ROUNDS") != nil) {
   most = num(str(env("RENAME_BOT_ROUNDS")));
 }
 
-let conversations = {};
-
 let offset = 0;
 
 let rounds = 0;
@@ -40,12 +38,9 @@ while (rounds < most) {
       continue;
     }
     let chat = str(message["chat"]["id"]);
-    let conversation = bot.begin(directory, chat, str(message["from"]["id"]));
-    if (has(conversations, chat)) {
-      conversation = conversations[chat];
-    }
+    let conversation = bot.load_conversation(directory, chat, str(message["from"]["id"]));
     let answer = bot.handle(conversation, update);
-    conversations[chat] = answer["conversation"];
+    unwrap(bot.save_conversation(directory, answer["conversation"]));
     let outbox = wire.deliver_all(wire.sender(token), chat, answer["replies"]);
     if (len(outbox["failures"]) > 0) {
       print "could not answer " + chat + ": " + outbox["failures"][0]["reason"];

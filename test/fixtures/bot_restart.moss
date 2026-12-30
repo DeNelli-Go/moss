@@ -1,0 +1,21 @@
+import "../../lib/bot.moss" as bot;
+
+let directory = "/tmp/moss-bot-restart";
+let mode = "file";
+if (len(args()) > 0) {
+  mode = args()[0];
+}
+
+let conversation = bot.load_conversation(directory, "chat5", "u5");
+let update = { update_id: 1, message: { chat: { id: "chat5" }, from: { id: "u5" }, document: { file_id: "file-r", file_name: "raw.MKV", file_size: 2048 } } };
+if (mode == "name") {
+  update = { update_id: 2, message: { chat: { id: "chat5" }, from: { id: "u5" }, text: "typed name.MP4" } };
+}
+if (mode == "prefix") {
+  update = { update_id: 3, message: { chat: { id: "chat5" }, from: { id: "u5" }, text: "Nelli - " } };
+}
+
+let answer = bot.handle(conversation, update);
+unwrap(bot.save_conversation(directory, answer["conversation"]));
+print "step " + answer["conversation"]["step"];
+print "reply " + answer["replies"][0]["text"];

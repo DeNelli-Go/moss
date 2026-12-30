@@ -90,3 +90,25 @@ test("a job written by the conversation reads back and resumes in a fresh run", 
   assert.deepEqual(again, ["jobs on disk 1", "resumed name Nelli - holiday 2026 1080p.MP4", "resumed next 0", "resumed finished false"]);
   assert.ok(existsSync(join(directory, "jobchat7-1.json")), "the queued job should be on disk");
 });
+
+test("a conversation survives a restart between two messages", () => {
+  rmSync("/tmp/moss-bot-restart", { recursive: true, force: true });
+  const fixture = join(process.cwd(), "test", "fixtures", "bot_restart.moss");
+  const runWith = (mode) => runProgram(compileModules(loadModules(fixture)), { maxSteps: 500_000_000, ...host, argv: [mode] }).output;
+  assert.deepEqual(runWith("file"), [
+    "step name",
+    "reply Got raw.MKV (2 KB). What should it be called? Send /skip to keep raw.MKV.",
+  ]);
+  assert.deepEqual(runWith("name"), [
+    "step prefix",
+    "reply Prefix in front of the name? Send /skip for none.\nSo far: typed name.MP4",
+  ]);
+  assert.deepEqual(runWith("prefix"), [
+    "step suffix",
+    "reply Suffix before the extension? Send /skip for none.\nSo far: Nelli - typed name.MP4",
+  ]);
+  const record = JSON.parse(readFileSync("/tmp/moss-bot-restart/chat-chat5.json", "utf8"));
+  assert.equal(record.step, "suffix");
+  assert.equal(record.draft.typed_name, "typed name.MP4");
+  assert.equal(record.draft.prefix, "Nelli - ");
+});

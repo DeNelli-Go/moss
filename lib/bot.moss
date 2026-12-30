@@ -234,6 +234,26 @@ export fn resume(directory, id) {
   return ok({ job: job, next: next, sent: journal.sent_count(job), finished: journal.finished(job) });
 }
 
+export fn save_conversation(directory, conversation) {
+  let made = make_dir(directory);
+  if (is_err(made)) {
+    return made;
+  }
+  return write_file(directory + "/chat-" + str(conversation["chat"]) + ".json", json_stringify(conversation));
+}
+
+export fn load_conversation(directory, chat, user) {
+  let read = read_file(directory + "/chat-" + str(chat) + ".json");
+  if (is_err(read)) {
+    return begin(directory, chat, user);
+  }
+  let parsed = parse_json(unwrap(read));
+  if (is_err(parsed)) {
+    return begin(directory, chat, user);
+  }
+  return unwrap(parsed);
+}
+
 export fn fake_sender() {
   return { mode: "collect", sent: [] };
 }
