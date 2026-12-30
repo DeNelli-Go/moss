@@ -1,0 +1,9 @@
+import "../../../lib/telegram.moss" as telegram;
+
+let sent = telegram.send_document("test-token", "chat9", "/tmp/moss-downloaded.bin", "here it is");
+print "sent " + str(is_ok(sent));
+if (is_ok(sent)) {
+  print "message " + str(unwrap(sent)["message_id"]);
+} else {
+  print "problem " + error_of(sent);
+}
