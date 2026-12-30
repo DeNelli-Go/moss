@@ -147,3 +147,32 @@ test("the bot can fetch the file a queued job points at", async () => {
     fake.kill("SIGKILL");
   }
 });
+
+test("the bot can send a file as a multipart document and keep the message id", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "updates.json"), "[]");
+  writeFileSync("/tmp/moss-downloaded.bin", "0123456789");
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "test", "fixtures", "bot", "upload.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+      encoding: "utf8",
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    assert.deepEqual(answer.stdout.trimEnd().split("\n"), ["sent true", "message 77"]);
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].kind, "document");
+    assert.equal(calls[0].has_payload, true);
+    assert.equal(calls[0].has_name, true);
+    assert.equal(calls[0].has_chat, true);
+    assert.ok(calls[0].bytes > 10);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
