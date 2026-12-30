@@ -10,6 +10,30 @@ fn remember(value) {
   return value;
 }
 
+fn name_in(body) {
+  let marker = "filename=\"";
+  let start = -1;
+  let index = 0;
+  while (index + len(marker) <= len(body)) {
+    if (slice(body, index, index + len(marker)) == marker) {
+      start = index + len(marker);
+      break;
+    }
+    index = index + 1;
+  }
+  if (start < 0) {
+    return nil;
+  }
+  let end = start;
+  while (end < len(body)) {
+    if (body[end] == "\"") {
+      return slice(body, start, end);
+    }
+    end = end + 1;
+  }
+  return nil;
+}
+
 fn next_id() {
   let path = directory + "/next_id.txt";
   let counter = 100;
@@ -50,7 +74,7 @@ fn handle(req) {
   if (contains(req.path, "/sendDocument")) {
     remember({ kind: "document", bytes: len(req.body), body: req.body, has_payload: contains(req.body, "0123456789"), has_name: contains(req.body, "moss-downloaded.bin"), has_chat: contains(req.body, "chat9") });
     let counter = next_id();
-    return answer({ ok: true, result: { message_id: counter, date: 100, chat: { id: "chat9" } } });
+    return answer({ ok: true, result: { message_id: counter, date: 100, chat: { id: "chat9" }, document: { file_name: name_in(req.body), file_size: len(req.body), mime_type: "application/octet-stream" } } });
   }
   if (contains(req.path, "/sendMessage")) {
     let asked = unwrap(parse_json(req.body));

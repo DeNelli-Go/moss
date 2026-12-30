@@ -201,9 +201,9 @@ test("one pass takes a file id to a sent document, part by part", async () => {
       "finished true",
       "problem nil",
       "parts 3",
-      "part 0 sent 100",
-      "part 1 sent 101",
-      "part 2 sent 102",
+      "part 0 sent 100 clip part 1 of 3.mp4",
+      "part 1 sent 101 clip part 2 of 3.mp4",
+      "part 2 sent 102 clip part 3 of 3.mp4",
       "second sent 0",
       "second finished true",
     ]);

@@ -26,8 +26,12 @@ fn deliver_telegram(sender, job, part, data) {
   }
   let receipt = unwrap(sent);
   let hash = base64_encode(sha256(data));
-  push(sender["calls"], { index: index, offset: part["offset"], length: len(data), message_id: receipt["message_id"], hash: hash });
-  return ok({ message_id: receipt["message_id"], hash: hash });
+  let sent_name = nil;
+  if (receipt["document"] != nil) {
+    sent_name = receipt["document"]["file_name"];
+  }
+  push(sender["calls"], { index: index, offset: part["offset"], length: len(data), message_id: receipt["message_id"], hash: hash, name: sent_name });
+  return ok({ message_id: receipt["message_id"], hash: hash, name: sent_name });
 }
 
 export fn deliver(sender, job, part, data) {
@@ -124,6 +128,9 @@ export fn run_with_source(directory, id, sender, source) {
       } else {
         let receipt = unwrap(answer);
         job = unwrap(journal.mark_sent(job, index, receipt["message_id"], receipt["hash"]));
+        if (receipt["name"] != nil) {
+          job["parts"][index]["sent_name"] = receipt["name"];
+        }
         sent = sent + 1;
       }
     }
