@@ -64,19 +64,22 @@ export fn send_message(token, chat_id, text) -> result<any> {
   return call(token, "sendMessage", { chat_id: chat_id, text: text });
 }
 
-export fn send_document(token, chat_id, path, caption) -> result<any> {
+export fn send_document(token, chat_id, path, caption, name) -> result<any> {
   let read = read_bytes(path);
   if (is_err(read)) {
     return err(error_of(read));
   }
   let data = unwrap(read);
-  let parts = split_name(path);
+  let label = name;
+  if (label == nil) {
+    label = file_name(path);
+  }
   let boundary = "----moss" + str(floor(clock()));
   let head = "--" + boundary + "\r\n" + "Content-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + str(chat_id) + "\r\n";
   if (caption != nil) {
     head = head + "--" + boundary + "\r\n" + "Content-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption + "\r\n";
   }
-  let file_head = "--" + boundary + "\r\n" + "Content-Disposition: form-data; name=\"document\"; filename=\"" + parts["stem"] + parts["extension"] + "\"\r\n" + "Content-Type: application/octet-stream\r\n\r\n";
+  let file_head = "--" + boundary + "\r\n" + "Content-Disposition: form-data; name=\"document\"; filename=\"" + label + "\"\r\n" + "Content-Type: application/octet-stream\r\n\r\n";
   let tail = "\r\n--" + boundary + "--\r\n";
   let body = bytes_join([bytes_from_text(head), bytes_from_text(file_head), data, bytes_from_text(tail)]);
   let answer = http_post_bytes(api_base() + "/bot" + token + "/sendDocument", { "content-type": "multipart/form-data; boundary=" + boundary }, body);
@@ -99,18 +102,15 @@ export fn send_document(token, chat_id, path, caption) -> result<any> {
   return ok(body_value["result"]);
 }
 
-fn split_name(path) {
+fn file_name(path) {
   let index = len(path) - 1;
-  while (index > 0) {
-    if (path[index] == ".") {
-      return { stem: slice(path, 0, index), extension: slice(path, index, len(path)) };
-    }
+  while (index >= 0) {
     if (path[index] == "/") {
-      break;
+      return slice(path, index + 1, len(path));
     }
     index = index - 1;
   }
-  return { stem: path, extension: "" };
+  return path;
 }
 
 export fn reply_text(update) -> any {
