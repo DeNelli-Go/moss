@@ -18,7 +18,7 @@ print "problem " + str(result["problem"]);
 let back = unwrap(journal.load(directory, "jobt1"));
 print "parts " + str(len(back["parts"]));
 for (part in back["parts"]) {
-  print "part " + str(part["index"]) + " " + part["state"] + " " + str(part["message_id"]);
+  print "part " + str(part["index"]) + " " + part["state"] + " " + str(part["message_id"]) + " " + str(part["sent_name"]);
 }
 
 let second = worker.deliver_job(directory, "jobt1", "test-token", scratch);
