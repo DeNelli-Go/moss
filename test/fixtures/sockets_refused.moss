@@ -1,0 +1,3 @@
+let port = num(trim(unwrap(read_file("/tmp/moss-socket-port.txt"))));
+let refused = tcp_connect("127.0.0.1", port, 800);
+print error_of(refused);

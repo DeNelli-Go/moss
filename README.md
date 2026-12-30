@@ -25,8 +25,8 @@ both engines and compares the output line by line. The Rust engine has the file 
 `write_file`, `append_file`, `read_bytes`, `write_bytes`, `append_bytes`, `list_dir`, `make_dir`,
 `remove_file`, `rename_file` and `file_size`, plus bytes with `base64_encode` and `base64_decode`, the
 compression calls `inflate`, `deflate` and `deflate_raw`, the web calls `http_get`, `http_post`,
-`http_get_bytes` and `http_post_bytes`, `serve`, `args()` and `run()`, all with the result values and the
-error text the JavaScript host gives. and it speaks https as well as http. That makes it a moss with no JavaScript in it anywhere: a
+`http_get_bytes` and `http_post_bytes`, the sockets `tcp_connect`, `tcp_send`, `tcp_recv` and `tcp_close`,
+`serve`, `args()` and `run()`, all with the result values and the error text the JavaScript host gives. and it speaks https as well as http. That makes it a moss with no JavaScript in it anywhere: a
 program that talks to the web, compresses, reads files and serves runs on the Rust engine alone.
 
 https is the one place where the engine is not written from scratch, and it is worth saying plainly
@@ -396,7 +396,31 @@ are the same calls with a time limit of your own, which is what an upload of ten
 the default is 65 seconds and a slow link takes longer.
 
 `http_get(url, headers)` and `http_post(url, body, headers)` make a request over HTTPS and give back a
-result: `ok({status, body, headers})` or `err("message")`. `parse_json` turns a body into a value without
+result: `ok({status, body, headers})` or `err("message")`.
+
+## Sockets
+
+`tcp_connect(host, port, timeout_ms)` gives back `ok(handle)` with a number, `tcp_send(handle, bytes)` gives
+back `ok(count)`, `tcp_recv(handle, timeout_ms)` gives back `ok({data, closed, timed_out})` and
+`tcp_close(handle)` releases the connection. The three answers to a read are three different fields on
+purpose: bytes arrived, the other side closed, or the time ran out with nothing. A handle that was closed or
+never opened is an error with the handle in it, and closing twice is not.
+
+```moss
+let handle = unwrap(tcp_connect("149.154.167.51", 443, 10000));
+unwrap(tcp_send(handle, header));
+let answer = unwrap(tcp_recv(handle, 5000));
+if (answer["timed_out"]) {
+  print "nothing yet";
+}
+print str(len(answer["data"])) + " bytes, closed " + str(answer["closed"]);
+unwrap(tcp_close(handle));
+```
+
+The JavaScript engine runs the connection in a small helper process and reads its replies through a pipe,
+because a socket cannot block the thread that runs the virtual machine; the Rust engine holds the
+`TcpStream` in a table and does the same four things directly. Both engines answer the same way, which
+`test/sockets.test.js` checks against a live echo server rather than against a mock. `parse_json` turns a body into a value without
 throwing, and `env(name)` reads an environment variable so a token does not have to sit in the source.
 
 ```

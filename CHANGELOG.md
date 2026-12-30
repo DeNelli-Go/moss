@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**sockets on both engines**
+
+- `tcp_connect(host, port, timeout_ms)`, `tcp_send(handle, bytes)`, `tcp_recv(handle, timeout_ms)` and
+  `tcp_close(handle)` in both engines, with the shape the transport needs: an integer handle per machine, a
+  connect timeout, and a read that says which of three things happened with `data`, `closed` and `timed_out`
+  instead of one flag that means two.
+- The JavaScript engine cannot block on a socket in the thread that runs the virtual machine, so each
+  connection is a helper process that owns the socket and answers over a fifo; the handle is a number in a
+  table and the helper is killed when the machine exits or the handle is closed. The Rust engine holds the
+  `TcpStream` in a table and reads and writes it directly.
+- `test/sockets.test.js` starts a real echo server in another process and drives both engines against it:
+  connect, send, read, a read that times out with nothing, a read that sees the other side close, a bad
+  handle, closing twice, and a port that refuses. Both engines print the same lines, so this is not
+  two readings of the same misreading: one of them talks through a pipe to a process and the other does not.
+
 **one machine for the builtins on the bytecode path**
 
 - The hook that lets the bytecode engine reach the interpreter's builtins built a fresh interpreter machine for

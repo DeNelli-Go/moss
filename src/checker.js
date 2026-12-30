@@ -80,6 +80,10 @@ const BUILTIN_TYPES = new Map([
   ["http_post_bytes", "fn(string, any, bytes) -> result<map<any>>"],
   ["http_post_bytes_for", "fn(string, any, bytes, number) -> result<map<any>>"],
   ["http_get_bytes_for", "fn(string, any, number) -> result<map<any>>"],
+  ["tcp_connect", "fn(string, number, number) -> result<number>"],
+  ["tcp_send", "fn(number, bytes) -> result<number>"],
+  ["tcp_recv", "fn(number, number) -> result<map<any>>"],
+  ["tcp_close", "fn(number) -> result<nil>"],
 ]);
 
 class Scope {

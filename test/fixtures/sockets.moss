@@ -1,0 +1,32 @@
+let port = num(trim(unwrap(read_file("/tmp/moss-socket-port.txt"))));
+
+let handle = unwrap(tcp_connect("127.0.0.1", port, 5000));
+print "connected " + str(handle > 0);
+
+let sent = unwrap(tcp_send(handle, bytes_from_text("hello")));
+print "sent " + str(sent);
+
+let answer = unwrap(tcp_recv(handle, 5000));
+print "got " + unwrap(bytes_text(answer["data"]));
+print "closed " + str(answer["closed"]);
+print "timed out " + str(answer["timed_out"]);
+
+let quiet = unwrap(tcp_recv(handle, 200));
+print "quiet bytes " + str(len(quiet["data"]));
+print "quiet timed out " + str(quiet["timed_out"]);
+print "quiet closed " + str(quiet["closed"]);
+
+let bad = tcp_send(handle + 99, bytes_from_text("x"));
+print "bad handle " + str(is_err(bad));
+
+unwrap(tcp_send(handle, bytes_from_text("bye")));
+let ending = unwrap(tcp_recv(handle, 5000));
+print "ending closed " + str(ending["closed"]);
+print "ending bytes " + str(len(ending["data"]));
+
+print "closed ok " + str(is_ok(tcp_close(handle)));
+print "after close " + str(is_err(tcp_recv(handle, 100)));
+print "close twice " + str(is_ok(tcp_close(handle)));
+
+let refused = tcp_connect("127.0.0.1", 1, 800);
+print "refused " + str(is_err(refused));

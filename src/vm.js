@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import * as sockets from "./sockets.js";
 import { Heap } from "./heap.js";
 
 export class RuntimeError extends Error {
@@ -307,6 +308,25 @@ export function createBuiltins(output, host = null, controls = null) {
   define("http_get_bytes", 2, (args, line) => asBytesResult(() => needsHttp(line)({ method: "GET", url: String(args[0]), headers: headerObject(args[1]), binary: true })));
 
   define("http_post_bytes", 3, (args, line) => asBytesResult(() => needsHttp(line)({ method: "POST", url: String(args[0]), bodyBytes: Buffer.from(bytesOf(args[2], line, "http_post_bytes()")).toString("base64"), headers: headerObject(args[1]), binary: true })));
+
+  const asValue = (work) => {
+    try {
+      return new Map([["ok", true], ["value", work()]]);
+    } catch (error) {
+      return new Map([["ok", false], ["error", error.message]]);
+    }
+  };
+
+  define("tcp_connect", 3, (args, line) => asValue(() => sockets.connect(String(args[0]), Number(args[1]), Number(args[2]))));
+  define("tcp_send", 2, (args, line) => asValue(() => sockets.send(Number(args[0]), bytesOf(args[1], line, "tcp_send()"))));
+  define("tcp_recv", 2, (args, line) => asValue(() => {
+    const answer = sockets.recv(Number(args[0]), Number(args[1]));
+    return new Map([["data", answer.data], ["closed", answer.closed], ["timed_out", answer.timedOut]]);
+  }));
+  define("tcp_close", 1, (args) => asValue(() => {
+    sockets.close(Number(args[0]));
+    return null;
+  }));
 
   define("http_post_bytes_for", 4, (args, line) => asBytesResult(() => {
     const budget = args[3];

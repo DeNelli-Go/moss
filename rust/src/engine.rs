@@ -1233,6 +1233,40 @@ impl Machine {
                 let body = needs_bytes("http_post_bytes", args, 2, line)?;
                 Ok(http_answer(crate::http::request("POST", &url, &headers, Some(body.as_slice()), crate::http::DEFAULT_TIMEOUT_MS), true))
             }
+            "tcp_connect" => {
+                let host = needs_text("tcp_connect", args, 0, line)?.to_string();
+                let port = needs_number("tcp_connect", args, 1, line)? as u16;
+                let timeout = needs_number("tcp_connect", args, 2, line)? as u64;
+                match crate::sockets::connect(&host, port, timeout) {
+                    Ok(handle) => Ok(result_ok(Value::Number(handle as f64))),
+                    Err(reason) => Ok(result_err(&reason)),
+                }
+            }
+            "tcp_send" => {
+                let handle = needs_number("tcp_send", args, 0, line)? as u64;
+                let data = needs_bytes("tcp_send", args, 1, line)?;
+                match crate::sockets::send(handle, data.as_slice()) {
+                    Ok(sent) => Ok(result_ok(Value::Number(sent as f64))),
+                    Err(reason) => Ok(result_err(&reason)),
+                }
+            }
+            "tcp_recv" => {
+                let handle = needs_number("tcp_recv", args, 0, line)? as u64;
+                let timeout = needs_number("tcp_recv", args, 1, line)? as u64;
+                match crate::sockets::recv(handle, timeout) {
+                    Ok(got) => Ok(result_ok(map_value(vec![
+                        ("data".to_string(), Value::Bytes(std::rc::Rc::new(got.data))),
+                        ("closed".to_string(), Value::Bool(got.closed)),
+                        ("timed_out".to_string(), Value::Bool(got.timed_out)),
+                    ]))),
+                    Err(reason) => Ok(result_err(&reason)),
+                }
+            }
+            "tcp_close" => {
+                let handle = needs_number("tcp_close", args, 0, line)? as u64;
+                crate::sockets::close(handle);
+                Ok(result_ok(Value::Nil))
+            }
             "serve" => {
                 if !self.serving {
                     return Err(format!("serve() needs the moss server: run moss-rs --serve yourprogram.json at line {line}"));

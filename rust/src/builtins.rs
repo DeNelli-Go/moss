@@ -1,4 +1,4 @@
-pub const BUILTINS: [&str; 87] = [
+pub const BUILTINS: [&str; 91] = [
     "len", "str", "num", "http_get", "http_post", "bytes_from_codes", "bytes_codes", "bytes_len",
     "sha256", "sha1",
     "bytes_slice", "bytes_join", "bytes_from_text", "bytes_text", "base64_encode", "base64_decode",
@@ -10,4 +10,5 @@ pub const BUILTINS: [&str; 87] = [
     "redirect", "status", "query", "clock", "test", "assert_equal", "assert_true", "ok", "err",
     "is_ok", "is_err", "unwrap", "unwrap_or", "error_of", "serve", "serve_tls", "gc", "heap_stats",
     "list_dir", "make_dir", "remove_file", "rename_file", "file_size",
+    "tcp_connect", "tcp_send", "tcp_recv", "tcp_close",
 ];
