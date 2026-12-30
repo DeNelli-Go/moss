@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { connect } from "node:net";
 import { join } from "node:path";
 
 const directory = "/tmp/moss-fake-telegram";
@@ -44,6 +45,27 @@ const startFake = (port) => new Promise((done, fail) => {
   child.on("spawn", () => {});
 });
 
+const waitForPort = (port) => new Promise((done, fail) => {
+  let tries = 0;
+  const attempt = () => {
+    const probe = connect(port, "127.0.0.1");
+    probe.once("connect", () => {
+      probe.destroy();
+      done();
+    });
+    probe.once("error", () => {
+      probe.destroy();
+      tries += 1;
+      if (tries > 100) {
+        fail(new Error(`the fake telegram never accepted a connection on ${port}`));
+        return;
+      }
+      setTimeout(attempt, 100);
+    });
+  };
+  attempt();
+});
+
 const drive = (port) => new Promise((done, fail) => {
   const child = spawn(process.execPath, ["bin/moss.js", driver], {
     cwd: process.cwd(),
@@ -77,6 +99,7 @@ test("the bot runs on getUpdates and answers on sendMessage, and the job it queu
     text(7, "/yes"),
   ]));
   const fake = await startFake(port);
+  await waitForPort(port);
   try {
     const output = (await drive(port)).trimEnd().split("\n");
     assert.equal(output[0], "step queued");

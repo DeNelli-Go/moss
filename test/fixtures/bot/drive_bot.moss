@@ -9,9 +9,15 @@ let outbox = wire.sender(token);
 let offset = 0;
 let rounds = 0;
 
+let waits = 0;
 while (rounds < 20) {
   let turn = wire.pump(conversation, outbox, offset);
   if (turn["problem"] != nil) {
+    if (waits < 40) {
+      waits = waits + 1;
+      sleep(100);
+      continue;
+    }
     print "problem " + turn["problem"];
     break;
   }
