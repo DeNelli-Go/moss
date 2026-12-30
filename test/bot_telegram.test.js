@@ -164,7 +164,7 @@ test("the bot can send a file as a multipart document and keep the message id", 
       encoding: "utf8",
     });
     assert.equal(answer.status, 0, answer.stderr);
-    assert.deepEqual(answer.stdout.trimEnd().split("\n"), ["sent true", "message 77"]);
+    assert.deepEqual(answer.stdout.trimEnd().split("\n"), ["sent true", "message 100"]);
     const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
     assert.equal(calls.length, 1);
     assert.equal(calls[0].kind, "document");
@@ -172,6 +172,54 @@ test("the bot can send a file as a multipart document and keep the message id", 
     assert.equal(calls[0].has_name, true);
     assert.equal(calls[0].has_chat, true);
     assert.ok(calls[0].bytes > 10);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});
+
+test("one pass takes a file id to a sent document, part by part", async () => {
+  rmSync(directory, { recursive: true, force: true });
+  rmSync("/tmp/moss-loop-journal", { recursive: true, force: true });
+  rmSync("/tmp/moss-loop-scratch", { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "updates.json"), "[]");
+  writeFileSync(join(directory, "next_id.txt"), "100");
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "test", "fixtures", "bot", "loop.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}` },
+      encoding: "utf8",
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    assert.deepEqual(answer.stdout.trimEnd().split("\n"), [
+      "sent 3",
+      "failed 0",
+      "finished true",
+      "problem nil",
+      "parts 3",
+      "part 0 sent 100",
+      "part 1 sent 101",
+      "part 2 sent 102",
+      "second sent 0",
+      "second finished true",
+    ]);
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const documents = calls.filter((call) => call.kind === "document");
+    assert.equal(documents.length, 3, "three parts should be three documents");
+    const payloads = documents.map((call) => {
+      const marker = call.body.indexOf('name="document"');
+      const start = call.body.indexOf("\r\n\r\n", marker) + 4;
+      const end = call.body.indexOf("\r\n--", start);
+      return call.body.slice(start, end);
+    });
+    assert.deepEqual(payloads, ["0123", "4567", "89"]);
+    assert.match(documents[0].body, /name="document"; filename="clip part 1 of 3\.mp4"/);
+    assert.match(documents[0].body, /clip\.mp4 part 1 of 3/);
+    assert.match(documents[2].body, /clip\.mp4 part 3 of 3/);
   } finally {
     fake.kill("SIGKILL");
   }

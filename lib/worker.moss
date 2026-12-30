@@ -1,11 +1,39 @@
 module worker;
 import "journal.moss" as journal;
+import "telegram.moss" as telegram;
 
 export fn fake_sender(fail_at) {
   return { mode: "fake", calls: [], next_id: 1, fail_at: fail_at };
 }
 
+export fn telegram_sender(token, scratch) {
+  return { mode: "telegram", token: token, scratch: scratch, calls: [], next_id: 1, fail_at: -1 };
+}
+
+fn deliver_telegram(sender, job, part, data) {
+  let index = part["index"];
+  let path = sender["scratch"] + "/part-" + str(index) + ".bin";
+  let written = write_bytes(path, data);
+  if (is_err(written)) {
+    return err(error_of(written));
+  }
+  let caption = job["name"] + " part " + str(index + 1) + " of " + str(len(job["parts"]));
+  let pieces = journal.split_name(job["name"]);
+  let label = pieces["stem"] + " part " + str(index + 1) + " of " + str(len(job["parts"])) + pieces["extension"];
+  let sent = telegram.send_document(sender["token"], job["chat"], path, caption, label);
+  if (is_err(sent)) {
+    return err(error_of(sent));
+  }
+  let receipt = unwrap(sent);
+  let hash = base64_encode(sha256(data));
+  push(sender["calls"], { index: index, offset: part["offset"], length: len(data), message_id: receipt["message_id"], hash: hash });
+  return ok({ message_id: receipt["message_id"], hash: hash });
+}
+
 export fn deliver(sender, job, part, data) {
+  if (sender["mode"] == "telegram") {
+    return deliver_telegram(sender, job, part, data);
+  }
   let index = part["index"];
   if (sender["fail_at"] == index) {
     return err("the fake telegram refused part " + str(index));
@@ -27,12 +55,51 @@ fn slice_of(content, part) {
 }
 
 export fn run(directory, id, sender) {
+  return run_with_source(directory, id, sender, nil);
+}
+
+fn source_for(job, token, scratch) {
+  let source = job["source"];
+  if (len(source) > 0) {
+    if (source[0] == "/") {
+      return ok(source);
+    }
+  }
+  if (token == nil) {
+    return err("job " + job["id"] + " points at a telegram file and there is no token to fetch it with");
+  }
+  let path = scratch + "/" + job["id"] + ".source";
+  let got = telegram.download(token, source, path);
+  if (is_err(got)) {
+    return err(error_of(got));
+  }
+  return ok(path);
+}
+
+export fn deliver_job(directory, id, token, scratch) {
   let found = journal.load(directory, id);
   if (is_err(found)) {
     return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(found) };
   }
   let job = unwrap(found);
-  let read = read_bytes(job["source"]);
+  let source = source_for(job, token, scratch);
+  if (is_err(source)) {
+    return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(source) };
+  }
+  return run_with_source(directory, id, telegram_sender(token, scratch), unwrap(source));
+}
+
+export fn run_with_source(directory, id, sender, source) {
+  let found = journal.load(directory, id);
+  if (is_err(found)) {
+    return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(found) };
+  }
+  let job = unwrap(found);
+  let path = job["source"];
+  if (source != nil) {
+    path = source;
+  }
+  let read = read_bytes(path);
   if (is_err(read)) {
     return { id: id, sent: 0, failed: 0, finished: false, problem: error_of(read) };
   }
