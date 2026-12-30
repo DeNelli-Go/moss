@@ -362,3 +362,41 @@ test("the journals go where the environment points, so a mounted volume can hold
     fake.kill("SIGKILL");
   }
 });
+
+test("a tap changes the message he is looking at, and the tap is answered first", async () => {
+  rmSync("/tmp/rename-bot-jobs", { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "500");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    text(1, "/start"),
+    text(2, "/settings"),
+    { update_id: 9, callback_query: { id: "cb1", from: { id: "u9" }, message: { message_id: 42, chat: { id: "chat9" } }, data: "kind:video" } },
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "examples", "rename_bot.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}`, TELEGRAM_BOT_TOKEN: "test-token", RENAME_BOT_ROUNDS: "2" },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    assert.match(answer.stdout, /tap kind:video from chat9/);
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const acks = calls.filter((call) => call.kind === "ack");
+    assert.equal(acks.length, 1, "the tap should be answered, or his client spins");
+    assert.equal(acks[0].id, "cb1");
+    const edits = calls.filter((call) => call.kind === "edit");
+    assert.equal(edits.length, 1, "the tapped message should be edited, not answered with a new one");
+    assert.match(edits[0].text, /as: video/);
+    assert.equal(edits[0].has_buttons, true, "the buttons should come back so he can keep tapping");
+    const texts = calls.filter((call) => call.kind === undefined).map((call) => call.text);
+    assert.equal(texts.some((body) => /as: video/.test(body)), false, "the screen should not be sent again as a new message");
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});

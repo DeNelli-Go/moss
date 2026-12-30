@@ -64,10 +64,7 @@ export fn send_message(token, chat_id, text) -> result<any> {
   return call(token, "sendMessage", { chat_id: chat_id, text: text });
 }
 
-export fn send_message_with_buttons(token, chat_id, text, buttons) -> result<any> {
-  if (len(buttons) == 0) {
-    return send_message(token, chat_id, text);
-  }
+fn keyboard(buttons) {
   let rows = [];
   for (row in buttons) {
     let keys = [];
@@ -76,7 +73,22 @@ export fn send_message_with_buttons(token, chat_id, text, buttons) -> result<any
     }
     push(rows, keys);
   }
-  return call(token, "sendMessage", { chat_id: chat_id, text: text, reply_markup: { inline_keyboard: rows } });
+  return rows;
+}
+
+export fn send_message_with_buttons(token, chat_id, text, buttons) -> result<any> {
+  if (len(buttons) == 0) {
+    return send_message(token, chat_id, text);
+  }
+  return call(token, "sendMessage", { chat_id: chat_id, text: text, reply_markup: { inline_keyboard: keyboard(buttons) } });
+}
+
+export fn edit_message(token, chat_id, message_id, text, buttons) -> result<any> {
+  let payload = { chat_id: chat_id, message_id: message_id, text: text };
+  if (len(buttons) > 0) {
+    payload["reply_markup"] = { inline_keyboard: keyboard(buttons) };
+  }
+  return call(token, "editMessageText", payload);
 }
 
 export fn answer_callback(token, callback_id, text) -> result<any> {

@@ -46,11 +46,15 @@ while (rounds < most) {
     let callback = update["callback_query"];
     if (callback != nil) {
       let chat = str(callback["message"]["chat"]["id"]);
+      print "tap " + str(callback["data"]) + " from " + chat;
       let answer = bot.handle_callback(directory, chat, str(callback["from"]["id"]), str(callback["data"]));
-      telegram.answer_callback(token, str(callback["id"]), "saved");
-      let outbox = wire.deliver_all(wire.sender(token), chat, answer["replies"]);
+      let acknowledged = telegram.answer_callback(token, str(callback["id"]), "saved");
+      if (is_err(acknowledged)) {
+        print "could not answer the tap: " + error_of(acknowledged);
+      }
+      let outbox = wire.deliver_callback(wire.sender(token), chat, str(callback["message"]["message_id"]), answer["replies"]);
       if (len(outbox["failures"]) > 0) {
-        print "could not answer " + chat + ": " + outbox["failures"][0]["reason"];
+        print "could not change the message " + chat + ": " + outbox["failures"][0]["reason"];
       }
       continue;
     }

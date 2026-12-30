@@ -25,6 +25,30 @@ export fn deliver(outbox, chat, reply) {
   return { mode: "telegram", token: outbox["token"], sent: outbox["sent"] + [{ chat: chat, kind: reply["kind"], text: reply["text"], id: reply["id"] }], failures: outbox["failures"] };
 }
 
+export fn deliver_callback(outbox, chat, message_id, replies) {
+  let state = outbox;
+  for (reply in replies) {
+    if (reply["kind"] != "edit") {
+      state = deliver(state, chat, reply);
+      continue;
+    }
+    let buttons = [];
+    if (reply["buttons"] != nil) {
+      buttons = reply["buttons"];
+    }
+    let edited = telegram.edit_message(state["token"], chat, message_id, reply["text"], buttons);
+    if (is_err(edited)) {
+      let reason = error_of(edited);
+      if (!contains(reason, "message is not modified")) {
+        state = failed(state, chat, reason);
+      }
+      continue;
+    }
+    state = { mode: "telegram", token: state["token"], sent: state["sent"] + [{ chat: chat, kind: "edit", text: reply["text"] }], failures: state["failures"] };
+  }
+  return state;
+}
+
 export fn deliver_all(outbox, chat, replies) {
   let state = outbox;
   for (reply in replies) {

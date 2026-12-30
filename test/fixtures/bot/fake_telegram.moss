@@ -1,4 +1,5 @@
 let directory = "/tmp/moss-fake-telegram";
+
 let port = num(trim(unwrap(read_file(directory + "/port.txt"))));
 
 fn queued() {
@@ -76,6 +77,16 @@ fn handle(req) {
     let counter = next_id();
     return answer({ ok: true, result: { message_id: counter, date: 100, chat: { id: "chat9" }, document: { file_name: name_in(req.body), file_size: len(req.body), mime_type: "application/octet-stream" } } });
   }
+  if (contains(req.path, "/answerCallbackQuery")) {
+    let asked = unwrap(parse_json(req.body));
+    remember({ kind: "ack", id: asked["callback_query_id"] });
+    return answer({ ok: true, result: true });
+  }
+  if (contains(req.path, "/editMessageText")) {
+    let asked = unwrap(parse_json(req.body));
+    remember({ kind: "edit", chat: asked["chat_id"], text: asked["text"], has_buttons: contains(req.body, "inline_keyboard") });
+    return answer({ ok: true, result: { message_id: asked["message_id"], date: 100, chat: { id: asked["chat_id"] } } });
+  }
   if (contains(req.path, "/sendMessage")) {
     let asked = unwrap(parse_json(req.body));
     remember({ chat: asked["chat_id"], text: asked["text"] });
@@ -85,4 +96,5 @@ fn handle(req) {
 }
 
 print "listening";
+
 serve(port, handle);

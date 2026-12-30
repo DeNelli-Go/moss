@@ -343,7 +343,9 @@ export fn handle_callback(directory, chat, user, data) {
     return { conversation: load_conversation(directory, chat, user), settings: next, replies: [{ kind: "text", text: "Saved. Send me a file and type only the name; I will add the rest." }] };
   }
   unwrap(preset.save(directory, chat, next));
-  return { conversation: load_conversation(directory, chat, user), settings: next, replies: [settings_screen(next)] };
+  let screen = settings_screen(next);
+  screen["kind"] = "edit";
+  return { conversation: load_conversation(directory, chat, user), settings: next, replies: [screen] };
 }
 
 export fn fake_sender() {
