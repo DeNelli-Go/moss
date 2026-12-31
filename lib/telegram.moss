@@ -27,7 +27,7 @@ export fn call(token, method, payload) -> result<any> {
 }
 
 export fn get_updates(token, offset, wait_seconds) -> result<any> {
-  return call(token, "getUpdates", { offset: offset, timeout: wait_seconds, allowed_updates: ["message"] });
+  return call(token, "getUpdates", { offset: offset, timeout: wait_seconds, allowed_updates: ["message", "callback_query"] });
 }
 
 export fn get_file(token, file_id) -> result<any> {
