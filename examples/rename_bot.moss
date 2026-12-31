@@ -63,6 +63,10 @@ while (rounds < most) {
       continue;
     }
     let chat = str(message["chat"]["id"]);
+    let media = bot.attachment(message);
+    if (media != nil) {
+      print "file " + str(media["media"]) + " mime " + str(media["mime"]) + " name " + str(media["file_name"]);
+    }
     let conversation = bot.load_conversation(directory, chat, str(message["from"]["id"]));
     let answer = bot.handle(conversation, update);
     unwrap(bot.save_conversation(directory, answer["conversation"]));

@@ -29,18 +29,18 @@ export fn begin(directory, chat, user) {
 
 export fn attachment(message) {
   if (message.document != nil) {
-    return { media: "document", file_id: message.document.file_id, file_name: message.document.file_name, size: message.document.file_size };
+    return { media: "document", file_id: message.document.file_id, file_name: message.document.file_name, mime: message.document.mime_type, size: message.document.file_size };
   }
   if (message.video != nil) {
-    return { media: "video", file_id: message.video.file_id, file_name: message.video.file_name, size: message.video.file_size };
+    return { media: "video", file_id: message.video.file_id, file_name: message.video.file_name, mime: message.video.mime_type, size: message.video.file_size };
   }
   if (message.audio != nil) {
-    return { media: "audio", file_id: message.audio.file_id, file_name: message.audio.file_name, size: message.audio.file_size };
+    return { media: "audio", file_id: message.audio.file_id, file_name: message.audio.file_name, mime: message.audio.mime_type, size: message.audio.file_size };
   }
   if (message.photo != nil) {
     let sizes = message.photo;
     let biggest = sizes[len(sizes) - 1];
-    return { media: "photo", file_id: biggest.file_id, file_name: nil, size: biggest.file_size };
+    return { media: "photo", file_id: biggest.file_id, file_name: nil, mime: "image/jpeg", size: biggest.file_size };
   }
   return nil;
 }
@@ -69,7 +69,7 @@ fn take_file(conversation, message) {
     return { conversation: conversation, replies: [say("Send me the file first: a document, a video or an audio file.")] };
   }
   if (file["media"] == "photo") {
-    return { conversation: conversation, replies: [say("That is a picture. Send the file you want renamed, not a picture.")] };
+    return { conversation: conversation, replies: [say("That came through as a photo, and a photo has no filename for me to change. Send it as a file instead: paperclip, then File, then pick the picture. Any file you send that way keeps its name and I rename it.")] };
   }
   let typed = file["file_name"];
   if (typed == nil) {
@@ -130,12 +130,28 @@ fn take_thumbnail(conversation, message, text) {
       draft["thumbnail"] = file["file_id"];
       return at_step(conversation, "kind", draft, "Thumbnail kept. Send it as a document, a video or an audio file?");
     }
-    return { conversation: conversation, replies: [say("That is not a picture. Send a photo for the thumbnail, or /skip for none.")] };
+    return { conversation: conversation, replies: [say("That came as a file, not a photo, so I cannot use it as a thumbnail. Send it as a photo, or /skip for none.")] };
   }
   if (text == "/skip") {
     return at_step(conversation, "kind", draft, "No thumbnail. Send it as a document, a video or an audio file?");
   }
   return { conversation: conversation, replies: [say("Send a photo for the thumbnail, or /skip for none.")] };
+}
+
+fn take_thumbnail_only(conversation, message, text) {
+  let file = attachment(message);
+  let directory = conversation["directory"];
+  let chat = conversation["chat"];
+  if (file != nil and file["media"] == "photo") {
+    let settings = preset.load(directory, chat);
+    settings["thumbnail"] = file["file_id"];
+    unwrap(preset.save(directory, chat, settings));
+    return { conversation: begin(directory, chat, conversation["user"]), replies: [say("Thumbnail kept. Every file you send from now on carries it. /settings shows it.")] };
+  }
+  if (file != nil) {
+    return { conversation: conversation, replies: [say("A file will not do as a thumbnail. Send it as a photo, or /cancel to leave the thumbnail as it is.")] };
+  }
+  return { conversation: conversation, replies: [say("Send the photo now, or /cancel to leave the thumbnail as it is.")] };
 }
 
 fn known_kind(text) {
@@ -257,6 +273,9 @@ export fn handle(conversation, update) {
   if (step == "thumbnail") {
     return take_thumbnail(conversation, message, text);
   }
+  if (step == "thumbnail_only") {
+    return take_thumbnail_only(conversation, message, text);
+  }
   if (step == "kind") {
     return take_kind(conversation, text);
   }
@@ -300,10 +319,13 @@ export fn load_conversation(directory, chat, user) {
   return unwrap(parsed);
 }
 
+fn settings_buttons() {
+  return [[{ text: "Prefix: space", data: "sep:prefix:space" }, { text: "Prefix: dot", data: "sep:prefix:dot" }], [{ text: "Suffix: space", data: "sep:suffix:space" }, { text: "Suffix: dot", data: "sep:suffix:dot" }], [{ text: "Document", data: "kind:document" }, { text: "Video", data: "kind:video" }, { text: "Audio", data: "kind:audio" }], [{ text: "Thumbnail: none", data: "thumb:none" }, { text: "Thumbnail: send one", data: "thumb:pick" }], [{ text: "Done", data: "settings:done" }]];
+}
+
 export fn settings_screen(settings) {
   let text = preset.summary(settings) + "\n\nTap a button to change it. /prefix NAME and /suffix NAME set the words, /done closes this.";
-  let buttons = [[{ text: "Prefix: space", data: "sep:prefix:space" }, { text: "Prefix: dot", data: "sep:prefix:dot" }], [{ text: "Suffix: space", data: "sep:suffix:space" }, { text: "Suffix: dot", data: "sep:suffix:dot" }], [{ text: "Document", data: "kind:document" }, { text: "Video", data: "kind:video" }, { text: "Audio", data: "kind:audio" }], [{ text: "Thumbnail: none", data: "thumb:none" }, { text: "Thumbnail: send one", data: "thumb:pick" }], [{ text: "Done", data: "settings:done" }]];
-  return { kind: "text", text: text, buttons: buttons };
+  return { kind: "text", text: text, buttons: settings_buttons() };
 }
 
 export fn handle_callback(directory, chat, user, data) {
@@ -336,7 +358,9 @@ export fn handle_callback(directory, chat, user, data) {
   }
   if (data == "thumb:pick") {
     unwrap(preset.save(directory, chat, next));
-    return { conversation: load_conversation(directory, chat, user), settings: next, replies: [{ kind: "text", text: "Send me a photo and I will keep it as the thumbnail for every file." }] };
+    let waiting = begin(directory, chat, user);
+    waiting["step"] = "thumbnail_only";
+    return { conversation: waiting, settings: next, replies: [{ kind: "edit", text: preset.summary(next) + "\n\nSend the photo now and I will keep it as the thumbnail for every file. /cancel leaves it as it is.", buttons: settings_buttons() }] };
   }
   if (data == "settings:done") {
     unwrap(preset.save(directory, chat, next));

@@ -4,7 +4,11 @@ import "../../lib/journal.moss" as journal;
 let directory = "/tmp/moss-bot-check";
 
 fn document_update(chat, file_id, name, size) {
-  return { update_id: 11, message: { message_id: 11, date: 100, chat: { id: chat, type: "private" }, from: { id: "u1" }, document: { file_id: file_id, file_name: name, file_size: size } } };
+  return { update_id: 11, message: { message_id: 11, date: 100, chat: { id: chat, type: "private" }, from: { id: "u1" }, document: { file_id: file_id, file_name: name, mime_type: "video/x-matroska", file_size: size } } };
+}
+
+fn picture_as_file(chat, file_id, name, size) {
+  return { update_id: 14, message: { message_id: 14, date: 100, chat: { id: chat, type: "private" }, from: { id: "u1" }, document: { file_id: file_id, file_name: name, mime_type: "image/jpeg", file_size: size } } };
 }
 
 fn text_update(chat, text) {
@@ -28,37 +32,49 @@ fn drive(conversation, sender, update) {
 }
 
 let chat_state = bot.begin(directory, "chat7", "u1");
+
 let outbox = bot.fake_sender();
 
 print "step " + chat_state["step"];
 
 let turn = drive(chat_state, outbox, photo_update("chat7", "thumb0", 400));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], document_update("chat7", "file-a", "Holiday Clip.MKV", 5000000000));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", "holiday 2026.MP4"));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", "Nelli - "));
+
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", " 1080p"));
+
 turn = drive(turn["conversation"], turn["sender"], photo_update("chat7", "thumb-1", 64000));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", "gif"));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", "video"));
+
 print "step " + turn["conversation"]["step"];
 
 turn = drive(turn["conversation"], turn["sender"], text_update("chat7", "/yes"));
+
 print "step " + turn["conversation"]["step"];
 
 let sent = turn["sender"]["sent"];
+
 print "sent " + str(len(sent));
 
 let job_id = "";
+
 for (entry in sent) {
   if (entry["kind"] == "job") {
     job_id = entry["id"];
@@ -67,18 +83,45 @@ for (entry in sent) {
 }
 
 let back = bot.resume(directory, job_id);
+
 print "resume " + str(is_ok(back));
+
 let record = unwrap(back);
+
 print "name " + record["job"]["name"];
+
 print "parts " + str(len(record["job"]["parts"]));
+
 print "next " + str(record["next"]);
+
 print "sent " + str(record["sent"]);
+
 print "finished " + str(record["finished"]);
+
 print "thumbnail " + record["job"]["thumbnail"];
+
 print "chat " + record["job"]["chat"];
 
 let fresh = bot.begin(directory, "chat8", "u2");
+
 let cancelled = drive(fresh, bot.fake_sender(), document_update("chat8", "file-b", "notes.txt", 120));
+
 cancelled = drive(cancelled["conversation"], cancelled["sender"], text_update("chat8", "/cancel"));
+
 print "cancelled step " + cancelled["conversation"]["step"];
+
 print "cancelled sent " + str(len(cancelled["sender"]["sent"]));
+
+let picture = bot.begin(directory, "chat9", "u3");
+
+let accepted = drive(picture, bot.fake_sender(), picture_as_file("chat9", "pic-1", "Gone!?.jpg", 262900));
+
+print "step " + accepted["conversation"]["step"];
+
+let waiting = bot.handle_callback(directory, "chat10", "u4", "thumb:pick");
+
+print "step " + waiting["conversation"]["step"];
+
+let kept = drive(waiting["conversation"], bot.fake_sender(), photo_update("chat10", "thumb-9", 5000));
+
+print "step " + kept["conversation"]["step"];
