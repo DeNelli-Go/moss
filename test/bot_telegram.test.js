@@ -436,3 +436,35 @@ test("a thumbnail tapped from the settings screen waits for a photo and keeps it
     fake.kill("SIGKILL");
   }
 });
+
+test("an edit that the network drops is tried again instead of leaving the tap dead", async () => {
+  rmSync("/tmp/rename-bot-jobs", { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "300");
+  writeFileSync(join(directory, "refuse_edits.txt"), "1");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    text(1, "/settings"),
+    { update_id: 9, callback_query: { id: "cb3", from: { id: "u9" }, message: { message_id: 42, chat: { id: "chat9" } }, data: "kind:audio" } },
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "examples", "rename_bot.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}`, TELEGRAM_BOT_TOKEN: "test-token", RENAME_BOT_ROUNDS: "2" },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const edits = calls.filter((call) => call.kind === "edit");
+    assert.equal(edits.length, 1, "the second attempt should be the one that lands");
+    assert.match(edits[0].text, /as: audio/);
+    assert.doesNotMatch(answer.stdout, /could not change the message/);
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});

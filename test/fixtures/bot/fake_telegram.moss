@@ -100,6 +100,14 @@ fn handle(req) {
   }
   if (contains(req.path, "/editMessageText")) {
     let asked = unwrap(parse_json(req.body));
+    let refused = read_file(directory + "/refuse_edits.txt");
+    if (is_ok(refused)) {
+      let left = num(trim(unwrap(refused)));
+      if (left > 0) {
+        unwrap(write_file(directory + "/refuse_edits.txt", str(left - 1)));
+        return { status: 500, body: "the network went away", type: "text/plain" };
+      }
+    }
     remember({ kind: "edit", chat: asked["chat_id"], text: asked["text"], has_buttons: contains(req.body, "inline_keyboard") });
     return answer({ ok: true, result: { message_id: asked["message_id"], date: 100, chat: { id: asked["chat_id"] } } });
   }

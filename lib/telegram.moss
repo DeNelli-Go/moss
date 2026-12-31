@@ -88,7 +88,20 @@ export fn edit_message(token, chat_id, message_id, text, buttons) -> result<any>
   if (len(buttons) > 0) {
     payload["reply_markup"] = { inline_keyboard: keyboard(buttons) };
   }
-  return call(token, "editMessageText", payload);
+  let attempt = 0;
+  let last = err("the edit never ran");
+  while (attempt < 3) {
+    attempt = attempt + 1;
+    last = call(token, "editMessageText", payload);
+    if (is_ok(last)) {
+      return last;
+    }
+    if (contains(error_of(last), "message is not modified")) {
+      return last;
+    }
+    sleep(400);
+  }
+  return last;
 }
 
 export fn answer_callback(token, callback_id, text) -> result<any> {
