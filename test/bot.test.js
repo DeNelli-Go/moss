@@ -35,7 +35,7 @@ test("a file in, a typed name, a thumbnail, a prefix and suffix, and a queued jo
   const output = run(join(process.cwd(), "test", "fixtures", "bot_check.moss")).output;
   const expected = [
     "step file",
-    "bot: That came through as a photo, and a photo has no filename for me to change. Send it as a file instead: paperclip, then File, then pick the picture. Any file you send that way keeps its name and I rename it.",
+    "bot: That came through as a photo, so it has no filename for me to rename. If you meant it as a thumbnail, open /settings and tap Thumbnail: send one, then send the photo. If you meant to rename it, send it as a file instead: paperclip, then File, then pick the picture.",
     "step file",
     "bot: Got Holiday Clip.MKV (5 GB). What should it be called? Send /skip to keep Holiday Clip.MKV.",
     "step name",

@@ -400,3 +400,39 @@ test("a tap changes the message he is looking at, and the tap is answered first"
     fake.kill("SIGKILL");
   }
 });
+
+test("a thumbnail tapped from the settings screen waits for a photo and keeps it", async () => {
+  const jobs = "/tmp/moss-bot-thumb";
+  rmSync(jobs, { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  const port = freePort();
+  writeFileSync(join(directory, "port.txt"), String(port));
+  writeFileSync(join(directory, "next_id.txt"), "600");
+  writeFileSync(join(directory, "updates.json"), JSON.stringify([
+    text(1, "/settings"),
+    { update_id: 9, callback_query: { id: "cb2", from: { id: "u9" }, message: { message_id: 42, chat: { id: "chat9" } }, data: "thumb:pick" } },
+    photo(10, "thumb-7", 42000),
+  ]));
+  const fake = await startFake(port);
+  try {
+    await waitForPort(port);
+    const answer = spawnSync(process.execPath, ["bin/moss.js", join(process.cwd(), "examples", "rename_bot.moss")], {
+      cwd: process.cwd(),
+      env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${port}`, TELEGRAM_BOT_TOKEN: "test-token", RENAME_BOT_ROUNDS: "2", RENAME_BOT_JOBS: jobs },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    assert.equal(answer.status, 0, answer.stderr);
+    const calls = readFileSync(join(directory, "calls.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+    const edits = calls.filter((call) => call.kind === "edit");
+    assert.equal(edits.length, 1);
+    assert.match(edits[0].text, /Send the photo now and I will keep it as the thumbnail for every file/);
+    const texts = calls.filter((call) => call.kind === undefined).map((call) => call.text);
+    assert.match(texts[texts.length - 1], /^Thumbnail kept\. Every file you send from now on carries it\./);
+    const saved = readFileSync(join(jobs, "preset-chat9.preset"), "utf8");
+    assert.match(saved, /thumb-7/, "the photo he sent after the button should be the preset thumbnail");
+  } finally {
+    fake.kill("SIGKILL");
+  }
+});

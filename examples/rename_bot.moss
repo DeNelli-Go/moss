@@ -48,6 +48,7 @@ while (rounds < most) {
       let chat = str(callback["message"]["chat"]["id"]);
       print "tap " + str(callback["data"]) + " from " + chat;
       let answer = bot.handle_callback(directory, chat, str(callback["from"]["id"]), str(callback["data"]));
+      unwrap(bot.save_conversation(directory, answer["conversation"]));
       let acknowledged = telegram.answer_callback(token, str(callback["id"]), "saved");
       if (is_err(acknowledged)) {
         print "could not answer the tap: " + error_of(acknowledged);

@@ -69,7 +69,7 @@ fn take_file(conversation, message) {
     return { conversation: conversation, replies: [say("Send me the file first: a document, a video or an audio file.")] };
   }
   if (file["media"] == "photo") {
-    return { conversation: conversation, replies: [say("That came through as a photo, and a photo has no filename for me to change. Send it as a file instead: paperclip, then File, then pick the picture. Any file you send that way keeps its name and I rename it.")] };
+    return { conversation: conversation, replies: [say("That came through as a photo, so it has no filename for me to rename. If you meant it as a thumbnail, open /settings and tap Thumbnail: send one, then send the photo. If you meant to rename it, send it as a file instead: paperclip, then File, then pick the picture.")] };
   }
   let typed = file["file_name"];
   if (typed == nil) {
@@ -138,18 +138,28 @@ fn take_thumbnail(conversation, message, text) {
   return { conversation: conversation, replies: [say("Send a photo for the thumbnail, or /skip for none.")] };
 }
 
+fn is_picture(file) {
+  if (file["media"] == "photo") {
+    return true;
+  }
+  if (file["media"] == "document" and contains(str(file["mime"]), "image/")) {
+    return true;
+  }
+  return false;
+}
+
 fn take_thumbnail_only(conversation, message, text) {
   let file = attachment(message);
   let directory = conversation["directory"];
   let chat = conversation["chat"];
-  if (file != nil and file["media"] == "photo") {
+  if (file != nil and is_picture(file)) {
     let settings = preset.load(directory, chat);
     settings["thumbnail"] = file["file_id"];
     unwrap(preset.save(directory, chat, settings));
     return { conversation: begin(directory, chat, conversation["user"]), replies: [say("Thumbnail kept. Every file you send from now on carries it. /settings shows it.")] };
   }
   if (file != nil) {
-    return { conversation: conversation, replies: [say("A file will not do as a thumbnail. Send it as a photo, or /cancel to leave the thumbnail as it is.")] };
+    return { conversation: conversation, replies: [say("A thumbnail has to be a picture. Send the photo, or /cancel to leave the thumbnail as it is.")] };
   }
   return { conversation: conversation, replies: [say("Send the photo now, or /cancel to leave the thumbnail as it is.")] };
 }
