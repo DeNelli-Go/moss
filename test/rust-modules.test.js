@@ -100,3 +100,19 @@ test("both engines take a module's name from its file when it declares none", { 
   assert.deepEqual(js, { out: "hello moss", err: "" });
   assert.deepEqual(rs, js);
 });
+
+test("both engines read a package import out of moss_modules", { skip: built ? false : "no rust binary" }, () => {
+  const { js, rs } = both({
+    "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}',
+    "moss_modules/owner/repo/text.moss": 'module text;\nexport fn title(s) { return upper(s); }',
+    "main.moss": 'import pkg:owner/repo/text as text;\nprint(text.title("hi"));',
+  });
+  assert.equal(js.out, "HI");
+  assert.deepEqual(rs, js);
+});
+
+test("both engines say what a package import has to look like", { skip: built ? false : "no rust binary" }, () => {
+  const { js, rs } = both({ "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}', "main.moss": "import pkg:text as text;\nprint(1);" });
+  assert.match(js.err, /pkg:owner\/repo\/path/);
+  assert.match(rs.err, /pkg:owner\/repo\/path/);
+});

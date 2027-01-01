@@ -95,3 +95,31 @@ test("a missing module names the file that wanted it", () => {
     return true;
   });
 });
+
+test("a package import names a module without quotes and finds it in moss_modules", () => {
+  const output = runProject({
+    "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}',
+    "moss_modules/owner/repo/text.moss": 'module text;\nexport fn title(s) { return upper(s); }',
+    "main.moss": 'import pkg:owner/repo/text as text;\nprint(text.title("hi"));',
+  });
+  assert.deepEqual(output, ["HI"]);
+});
+
+test("a package import still works written as a quoted path", () => {
+  const output = runProject({
+    "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}',
+    "moss_modules/owner/repo/text.moss": 'module text;\nexport fn title(s) { return upper(s); }',
+    "main.moss": 'import "pkg:owner/repo/text" as text;\nprint(text.title("hi"));',
+  });
+  assert.deepEqual(output, ["HI"]);
+});
+
+test("a package import that is not owner/repo/path says so, with a position", () => {
+  const directory = project({ "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}', "main.moss": "import pkg:text as text;\nprint(1);" });
+  assert.throws(() => loadModules(join(directory, "main.moss")), /pkg:owner\/repo\/path/);
+});
+
+test("a package import that is not there names the file it looked for and where it was asked", () => {
+  const directory = project({ "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}', "main.moss": "import pkg:owner/repo/gone as gone;\nprint(1);" });
+  assert.throws(() => loadModules(join(directory, "main.moss")), (error) => /moss_modules\/owner\/repo\/gone\.moss/.test(error.message) && /main\.moss:1:1/.test(error.message));
+});

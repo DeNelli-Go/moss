@@ -54,7 +54,7 @@ class Printer {
       case "Use":
         return this.line(`use ${quote(node.path)};`);
       case "Import":
-        return this.line(`import ${quote(node.path)}${node.alias ? ` as ${node.alias}` : ""};`);
+        return this.line(`import ${node.path.startsWith("pkg:") ? node.path : quote(node.path)}${node.alias ? ` as ${node.alias}` : ""};`);
       case "Export":
         return this.line(`export ${this.statement(node.declaration).trimStart()}`);
       case "Let": {

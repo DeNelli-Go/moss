@@ -284,6 +284,48 @@ impl Machine {
         self.table.get(id).copied().flatten()
     }
 
+    fn project_root(&self) -> PathBuf {
+        let mut directory = if self.base.is_dir() {
+            self.base.clone()
+        } else {
+            self.base.parent().map(|parent| parent.to_path_buf()).unwrap_or_else(|| PathBuf::from("."))
+        };
+        for _ in 0..20 {
+            if directory.join("moss.json").exists() || directory.join("moss.manifest.moss").exists() {
+                return directory;
+            }
+            match directory.parent() {
+                Some(parent) if parent != directory => directory = parent.to_path_buf(),
+                _ => break,
+            }
+        }
+        self.base.clone()
+    }
+
+    fn package_path(&self, path: &str) -> Result<PathBuf, String> {
+        let rest = &path["pkg:".len()..];
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() < 3 {
+            return Err(format!("package imports look like pkg:owner/repo/path, not {path}"));
+        }
+        let mut target = self.project_root().join("moss_modules");
+        for part in parts.iter() {
+            target = target.join(part);
+        }
+        let mut text = target.to_string_lossy().to_string();
+        if !text.ends_with(".moss") {
+            text.push_str(".moss");
+        }
+        Ok(PathBuf::from(text))
+    }
+
+    fn resolve_checked(&self, path: &str) -> Result<PathBuf, String> {
+        if path.starts_with("pkg:") {
+            return self.package_path(path);
+        }
+        Ok(self.resolve(path))
+    }
+
     fn resolve(&self, path: &str) -> PathBuf {
         let wanted = Path::new(path);
         if wanted.is_absolute() {
@@ -320,7 +362,7 @@ impl Machine {
     }
 
     fn load_module(&mut self, path: &str, line: usize, column: usize) -> Result<Value, String> {
-        let resolved = self.resolve(path);
+        let resolved = self.resolve_checked(path).map_err(|error| format!("{error} at {}:{line}:{column}", self.current_file))?;
         if let Some(module) = self.modules.get(&resolved) {
             return Ok(module.clone());
         }
@@ -433,7 +475,7 @@ impl Machine {
         for statement in program.iter_mut() {
             if let Stmt::Import { path, alias, .. } = &mut statement.kind {
                 if alias.is_none() {
-                    let target = self.resolve(path);
+                    let target = self.resolve_checked(path)?;
                     *alias = Some(self.declared_name(&target)?);
                 }
             }
@@ -446,7 +488,7 @@ impl Machine {
                     Value::Map(map) => map.borrow().keys(),
                     _ => Vec::new(),
                 };
-                let name = self.module_paths.get(&self.resolve(path)).cloned().unwrap_or_default();
+                let name = self.module_paths.get(&self.resolve_checked(path)?).cloned().unwrap_or_default();
                 imported.push((alias.clone().unwrap_or_default(), name, keys));
             }
         }

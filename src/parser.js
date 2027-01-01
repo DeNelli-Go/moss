@@ -57,6 +57,17 @@ class Parser {
     return { type: "Program", body };
   }
 
+  packageSpecifier() {
+    let text = "";
+    while (this.tokens[this.index].type !== "end") {
+      if (this.at("operator", ";") || this.at("keyword", "as")) break;
+      text += this.tokens[this.index].value;
+      this.index += 1;
+    }
+    if (!text.startsWith("pkg:")) throw new ParseError("a package import starts with pkg:", this.tokens[this.index - 1], this.file);
+    return text;
+  }
+
   statement() {
     if (this.check("keyword", "module")) {
       const token = this.tokens[this.index - 1];
@@ -74,7 +85,8 @@ class Parser {
     }
     if (this.check("keyword", "import")) {
       const token = this.tokens[this.index - 1];
-      const target = this.expect("string", undefined, "expected a module path in quotes");
+      const isPackage = this.at("name", "pkg") && this.tokens[this.index + 1] !== undefined && this.tokens[this.index + 1].type === "operator" && this.tokens[this.index + 1].value === ":";
+      const target = isPackage ? { value: this.packageSpecifier() } : this.expect("string", undefined, "expected a module path in quotes");
       let alias = null;
       if (this.check("keyword", "as")) {
         alias = this.expect("name", undefined, "expected a name after as").value;

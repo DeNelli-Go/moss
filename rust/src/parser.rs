@@ -115,6 +115,25 @@ impl Parser {
         self.next_id
     }
 
+    fn package_specifier(&mut self) -> PResult<String> {
+        let mut text = String::new();
+        while !matches!(self.peek(), Token::End) {
+            if self.check_operator(";") || self.check_keyword("as") {
+                break;
+            }
+            match self.advance() {
+                Token::Name(part) | Token::Keyword(part) | Token::Operator(part) => text.push_str(&part),
+                Token::Number(number) => text.push_str(&format!("{number}")),
+                Token::Text(part) => text.push_str(&part),
+                Token::End => break,
+            }
+        }
+        if !text.starts_with("pkg:") {
+            return Err(format!("a package import starts with pkg: at {}", self.at()));
+        }
+        Ok(text)
+    }
+
     fn take_name(&mut self) -> PResult<String> {
         match self.peek().clone() {
             Token::Name(name) => {
@@ -234,9 +253,13 @@ impl Parser {
         }
         if self.check_keyword("import") {
             self.advance();
-            let path = match self.advance() {
-                Token::Text(text) => text,
-                other => return Err(format!("import needs a path, found {other:?}")),
+            let path = if matches!(self.peek(), Token::Name(name) if name == "pkg") {
+                self.package_specifier()?
+            } else {
+                match self.advance() {
+                    Token::Text(text) => text,
+                    other => return Err(format!("import needs a path, found {other:?}")),
+                }
             };
             let alias = if self.check_keyword("as") {
                 self.advance();
