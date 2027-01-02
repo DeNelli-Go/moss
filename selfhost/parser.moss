@@ -18,6 +18,21 @@ fn at(p, kind, value) {
   return token.type == kind and (value == nil or value == token.value);
 }
 
+fn package_import_ahead(p) {
+  let here = peek(p);
+  let after = nil;
+  if (p.index + 1 < len(p.tokens)) {
+    after = p.tokens[p.index + 1];
+  }
+  if (here.type != "name" or here.value != "pkg") {
+    return false;
+  }
+  if (after == nil or after.type != "operator" or after.value != ":") {
+    return false;
+  }
+  return true;
+}
+
 fn take(p, kind, value) {
   if (at(p, kind, value)) {
     return advance(p);
@@ -295,7 +310,19 @@ fn statement(p) -> result<any> {
     return ok({ type: "Export", declaration: declaration, line: line, column: column });
   }
   if (take(p, "keyword", "import") != nil) {
-    let path = expect(p, "string", nil, "expected a module path in quotes")?;
+    let path: any = nil;
+    if (package_import_ahead(p)) {
+      let text = "";
+      while (peek(p).type != "eof") {
+        if (at(p, "operator", ";") or at(p, "keyword", "as")) {
+          break;
+        }
+        text = text + str(advance(p).value);
+      }
+      path = { value: text };
+    } else {
+      path = expect(p, "string", nil, "expected a module path in quotes")?;
+    }
     let alias: any = nil;
     if (take(p, "keyword", "as") != nil) {
       let name = expect(p, "name", nil, "expected a name after as")?;

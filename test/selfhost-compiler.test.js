@@ -173,7 +173,8 @@ test("a package import is refused with a reason, and a module that exports nothi
 
     const wanted = join(dir, "wanted.moss");
     const [refused] = compiled([wanted]);
-    assert.equal(refused.error, `cannot load a package import yet: pkg:thing at ${wanted}:2:1`);
+    assert.equal(refused.error, "package imports look like pkg:owner/repo/path, not pkg:thing");
+    assert.equal(refused.error, reference(wanted).error, "the compiler in moss should refuse a package import with the loader's own words");
     assert.equal(refused.bytecode, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -198,6 +199,24 @@ test("a syntax error comes back from the parser with the reference message", () 
     const [report] = compiled([join(dir, "broken.moss")]);
     assert.throws(() => parse(source, join(dir, "broken.moss")), (error) => error.message === report.error);
     assert.equal(report.bytecode, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the compiler in moss reads a package import written without quotes", () => {
+  const dir = moduleCase("pkg-specifier", {
+    "moss.json": '{"name":"demo","version":"1.0.0","dependencies":{}}',
+    "moss_modules/owner/repo/text.moss": 'module text;\nexport fn title(s) { return upper(s); }\n',
+    "main.moss": 'import pkg:owner/repo/text as text;\nprint(text.title("hi"));\n',
+  });
+  try {
+    const entry = join(dir, "main.moss");
+    const [report] = compiled([entry]);
+    assert.equal(report.error, undefined, report.error);
+    assert.deepEqual(normalize(report.bytecode), reference(entry));
+    const mine = run(JSON.parse(JSON.stringify(report.bytecode)), { output: [] }).output.join("\n");
+    assert.equal(mine, "HI");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

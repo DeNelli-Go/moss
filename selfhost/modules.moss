@@ -82,6 +82,41 @@ fn resolve_path(directory, path) {
   return normalize_path(directory + "/" + path);
 }
 
+fn has_file(path) {
+  let read = read_file(path);
+  return is_ok(read);
+}
+
+fn project_root(directory) {
+  let here = directory;
+  let depth = 0;
+  while (depth < 20) {
+    if (has_file(here + "/moss.json") or has_file(here + "/moss.manifest.moss")) {
+      return here;
+    }
+    let parent = dirname(here);
+    if (parent == here) {
+      break;
+    }
+    here = parent;
+    depth = depth + 1;
+  }
+  return directory;
+}
+
+fn package_path(specifier, from_path) -> result<string> {
+  let rest = slice(specifier, 4, len(specifier));
+  let parts = split_path(rest);
+  if (len(parts) < 3) {
+    return err("package imports look like pkg:owner/repo/path, not " + specifier);
+  }
+  let base = project_root(dirname(from_path)) + "/moss_modules/" + join(parts, "/");
+  if (len(base) > 5 and slice(base, len(base) - 5, len(base)) == ".moss") {
+    return ok(normalize_path(base));
+  }
+  return ok(normalize_path(base + ".moss"));
+}
+
 fn module_name(path) {
   let name = basename(path);
   if (len(name) > 5 and slice(name, len(name) - 5, len(name)) == ".moss") {
@@ -120,10 +155,11 @@ fn absorb(graph, owner, unit, directory, from_path) -> result<any> {
       continue;
     }
     if (statement.type == "Import") {
+      let target = resolve_path(directory, statement.path);
       if (starts_with(statement.path, "pkg:")) {
-        return err("cannot load a package import yet: " + statement.path + at_place(from_path, statement.line, statement.column));
+        target = package_path(statement.path, from_path)?;
       }
-      let dependency = load_file(graph, resolve_path(directory, statement.path), from_path, statement.line, statement.column)?;
+      let dependency = load_file(graph, target, from_path, statement.line, statement.column)?;
       let alias = statement.alias;
       if (alias == nil) {
         alias = dependency.name;
